@@ -42,6 +42,9 @@ try{
       return parseInt(document.querySelector('#down').textContent);
   })).jsonValue();
   await page.goto(pathToFileURL('.build/openski.html').href);
+  // Software WebGL can take longer to compile the first scene on a hosted runner.
+  // Keep the shorter input timeout for the actual controller interactions.
+  await page.locator('#mountain.live').waitFor({timeout:90000});
   await mode('map');await set();
   assert.equal(await page.getAttribute('body','data-controller'),null,'idle controller took over');
   assert.equal(await selection(),'ski');

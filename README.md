@@ -37,7 +37,7 @@ It needs mapped runs and complete elevation data. Large resorts may span several
 
 ## Play
 
-Choose a sport, jacket and time. Press **Start** at Kaiseregg or **Open map** to pick a spot.
+Choose a sport, jacket and time. Press **Start** at the top of the Kaiseregg lift or **Open map** to pick a spot.
 Schwarzsee starts at 13:00 on 12 January 2027. The sun follows local time.
 
 **M** opens the run map. **Esc** pauses. **R** restarts. Touch controls appear on small or touch screens.
