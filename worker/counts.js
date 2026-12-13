@@ -62,7 +62,7 @@ export default {
   }
 };
 
-const retention = 90 * 86400000;
+const retention = 30 * 86400000;
 const day = ms => new Date(ms).toISOString().slice(0, 10);
 
 export class DailyCounts {
@@ -74,6 +74,12 @@ export class DailyCounts {
   }
 
   async fetch(request) {
+    // On first access, apply the current retention window to existing rows
+    // and replace any alarm scheduled under an older policy.
+    if (!this.initialized) {
+      await this.alarm();
+      this.initialized = true;
+    }
     const now = Date.now();
     if (request.method === 'GET') {
       const days = this.sql.exec('SELECT * FROM daily WHERE day > ? ORDER BY day', day(now - retention));

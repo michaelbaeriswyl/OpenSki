@@ -6,7 +6,7 @@ export async function report(token) {
   });
   if (!response.ok) throw Error('Counts unavailable (HTTP ' + response.status + ').');
   const { days } = await response.json();
-  if (!Array.isArray(days) || days.length > 90) throw Error('Invalid report.');
+  if (!Array.isArray(days) || days.length > 30) throw Error('Invalid report.');
   const columns = { home:'Home', play:'Game', copy:'Copies', ski:'Ski', board:'Snowboard',
     flight:'Paraglide', speed:'Speed Flyer' };
   const total = { UTC:'Total' };

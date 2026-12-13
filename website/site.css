@@ -95,7 +95,14 @@ figcaption svg { stroke:currentColor; fill:none; width:23px; stroke-width:2; str
 footer { padding:26px 0; margin:0 var(--pad); border-top:1px solid #d8dce3 }
 footer .logo { font-size:24px; text-decoration:none }
 footer .logo svg { width:30px }
+footer nav { flex-wrap:wrap }
 footer nav a { text-decoration:none }
+#showPrivacy { background:none; padding:0; color:inherit }
+#showPrivacy:hover { text-decoration:underline }
+#privacy { width:min(440px,90vw); padding:28px; color:var(--ink); background:var(--page); border-radius:22px }
+#privacy h2 { font-size:26px; letter-spacing:-.04em; margin-bottom:12px }
+#privacy p { font-size:16px; color:#445169 }
+#privacy button { background:none; color:var(--ink) }
 @media(max-width:960px) {
   .sports { grid-template-columns:1fr 1fr }
   .sports img { aspect-ratio:1 }

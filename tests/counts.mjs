@@ -130,7 +130,16 @@ test('all events increment one UTC row without forwarding user data', async t =>
   }
 });
 
-test('expires each UTC day after 90 days even without new traffic', async t => {
+test('a counter with an older alarm adopts the shorter window on first use', async t => {
+  const { storage, report } = fixture(t);
+  storage.sql.exec("INSERT INTO daily (day, ski) VALUES ('2026-12-01', 1), ('2026-12-02', 2)");
+  storage.setAlarm(Date.parse('2027-03-01'));
+  assert.deepEqual((await report()).days, [{ day:'2026-12-02', ...zero, ski:2 }]);
+  assert.equal(storage.sql.exec('SELECT * FROM daily').length, 1);
+  assert.equal(storage.getAlarm(), Date.parse('2027-01-01'));
+});
+
+test('expires each UTC day after 30 days even without new traffic', async t => {
   const { post, report, expire, storage } = fixture(t);
   await post('play');
   const first = { day: '2026-12-31', ...zero, play: 1 };
@@ -138,11 +147,13 @@ test('expires each UTC day after 90 days even without new traffic', async t => {
   Date.now.mock.mockImplementation(() => Date.parse('2027-01-01'));
   await post('copy');
   assert.deepEqual(await report(), { days: [first, second] });
-  Date.now.mock.mockImplementation(() => Date.parse('2027-03-31'));
+  Date.now.mock.mockImplementation(() => Date.parse('2027-01-29T23:59:59Z'));
+  assert.deepEqual(await report(), { days: [first, second] });
+  Date.now.mock.mockImplementation(() => Date.parse('2027-01-30'));
   assert.deepEqual(await report(), { days: [second] });
   await expire();
   assert.equal(storage.sql.exec('SELECT * FROM daily').length, 1);
-  Date.now.mock.mockImplementation(() => Date.parse('2027-04-01'));
+  Date.now.mock.mockImplementation(() => Date.parse('2027-01-31'));
   await expire();
   assert.equal(storage.sql.exec('SELECT * FROM daily').length, 0);
   assert.equal(storage.getAlarm(), null);

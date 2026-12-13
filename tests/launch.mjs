@@ -138,6 +138,17 @@ try {
   await page.screenshot({path:out+'site.jpg',fullPage:true,quality:88});
   assert.equal(await page.locator('footer a[href="#sources"]').count(),0);
   assert.equal(await page.getByRole('link',{name:'Feature request or bug report ↗'}).getAttribute('href'),repo+'/issues');
+  const privacy = page.getByRole('dialog',{name:'Privacy'});
+  await page.getByRole('button',{name:'Privacy'}).click();
+  assert.ok(await privacy.isVisible());
+  const notice = await privacy.locator('p').innerText();
+  assert.equal(notice,'We count page loads, prompt copies and run starts by sport. We keep daily totals for 30 days. No cookies or player IDs. Cloudflare handles web requests, including IP addresses.');
+  await privacy.getByRole('button',{name:'Close privacy notice'}).click();
+  assert.ok(await privacy.isHidden());
+  await page.click('#showPrivacy');
+  assert.ok(readFileSync(dir+'play.html','utf8').includes('<h3>Privacy</h3><p>'+notice+'</p>'));
+  await page.keyboard.press('Escape');
+  assert.ok(await page.locator('#showPrivacy:focus').isVisible());
   await page.waitForSelector('#sources');
   assert.doesNotMatch(await page.innerText('#sources'),/page loads|Global Privacy Control|Do Not Track/);
   assert.deepEqual(await page.locator('#sources .credits a:visible').allTextContents(),

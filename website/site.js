@@ -2,7 +2,8 @@
 // usable directly from the source folder without the build step.
 const countAction = typeof count === 'function' ? count : () => {};
 countAction('home');
-const film = document.querySelector('dialog');
+document.querySelector('#showPrivacy').addEventListener('click', () => document.querySelector('#privacy').showModal());
+const film = document.querySelector('dialog[aria-describedby="filmCredits"]');
 const video = film.querySelector('video');
 document.querySelector('#watch').addEventListener('click', event => {
   if (!film.showModal || event.ctrlKey || event.metaKey || event.shiftKey) return;

@@ -14,7 +14,7 @@ const counts=process.argv.includes('--pages')&&pack.id==='schwarzsee';
 const escape=value=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const link='<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
 const fields={
-  PRIVACY:counts?'<h3>Privacy</h3><p>On openski.dev we count game loads and runs by sport. No cookies or player IDs.</p>':'',
+  PRIVACY:counts?'<h3>Privacy</h3><p>We count page loads, prompt copies and run starts by sport. We keep daily totals for 30 days. No cookies or player IDs. Cloudflare handles web requests, including IP addresses.</p>':'',
   VERSION:escape(JSON.parse(read('package.json')).version.replace(/\.0$/,'')),
   DIGEST:createHash("sha256").update(JSON.stringify(pack)).digest("hex"),
   ID:pack.id,NAME:escape(pack.name),CREDIT:escape(pack.credit),

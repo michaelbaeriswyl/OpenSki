@@ -19,9 +19,9 @@ To update the illustration, run `node tools/website-relief.mjs`. For the film, r
 
 The homepage and hosted Schwarzsee game send counts only on openski.dev and www.openski.dev. Offline games and other mountains skip them. Home and Game count page loads. Copies counts successful **Copy prompt** button presses. Each sport counts starts and restarts. Resuming a run and copying text by hand add nothing.
 
-These are approximate totals. Repeats and bots can count. Players can opt out with Do Not Track or Global Privacy Control.
+These are approximate totals. Repeats and bots can count. The counter skips browsers that send Global Privacy Control or the older Do Not Track signal.
 
-The Worker saves daily totals for 90 days in one SQLite Durable Object. OpenSki stores no IP addresses, cookies, player IDs or prompt text. Cloudflare handles the network requests.
+The Worker saves daily totals for 30 days in one SQLite Durable Object. OpenSki stores no IP addresses, cookies, player IDs or prompt text. [Cloudflare](https://www.cloudflare.com/privacypolicy/) handles web requests, including IP addresses.
 
 For hosting, deploy the Worker with its assets. Set `COUNTS_TOKEN` as a Worker secret using 32 random bytes encoded as hex. Keep it out of Git and the browser. Without the secret, nobody can read the report.
 

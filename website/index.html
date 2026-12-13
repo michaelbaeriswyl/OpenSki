@@ -126,7 +126,15 @@
 </main>
 <footer>
   <a class="logo" href="#top"><svg viewBox="0 0 58 44" aria-hidden="true"><circle cx="38" cy="13" r="12" fill="#ff7549"/><path fill="currentColor" d="M0 40 22 5l15 23 5-8 14 20H43L22 22 11 40z"/><path fill="currentColor" d="m17 40 6-10 11 10z"/></svg>OpenSki</a>
-  <nav><a href="https://github.com/michaelbaeriswyl/OpenSki/issues">Feature request or bug report ↗</a></nav>
+  <nav>
+    <button id="showPrivacy" aria-haspopup="dialog" aria-controls="privacy">Privacy</button>
+    <a href="https://github.com/michaelbaeriswyl/OpenSki/issues">Feature request or bug report ↗</a>
+  </nav>
+  <dialog id="privacy" aria-labelledby="privacyTitle" aria-describedby="privacyText">
+    <h2 id="privacyTitle">Privacy</h2>
+    <p id="privacyText">We count page loads, prompt copies and run starts by sport. We keep daily totals for 30 days. No cookies or player IDs. Cloudflare handles web requests, including IP addresses.</p>
+    <form method="dialog"><button aria-label="Close privacy notice">×</button></form>
+  </dialog>
 </footer>
 </body>
 </html>
