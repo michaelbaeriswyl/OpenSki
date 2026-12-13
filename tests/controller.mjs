@@ -1,5 +1,5 @@
 // Exercise the packaged game with a standard pad. Only the input device is
-// mocked. Read flight clearance, direction and speed from the normal HUD.
+// mocked in the default run. Read flight clearance, direction and speed from the normal HUD.
 import assert from 'node:assert/strict';
 import {pathToFileURL} from 'node:url';
 import {chromium} from 'playwright';
@@ -12,6 +12,15 @@ try{
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
   page.on('request',r=>{if(!r.url().startsWith('file:'))errors.push(r.url())});
+  // CI uses software WebGL. Keep the scene, physics, HUD and browser input loop
+  // running, but avoid rasterizing hundreds of full mountain frames in this test.
+  // The separate site and launch tests always draw the real game.
+  if(process.argv.includes('--input-only'))await page.addInitScript(()=>{
+    const gl=WebGL2RenderingContext.prototype;
+    for(const name of ['drawArrays','drawElements','drawArraysInstanced','drawElementsInstanced']){
+      gl[name]=()=>{};
+    }
+  });
   await page.addInitScript(()=>{
     window.pad={index:0,id:'Standard controller',mapping:'standard',connected:true,
       axes:[0,0,0,0],buttons:Array.from({length:17},()=>({value:0,pressed:false}))};

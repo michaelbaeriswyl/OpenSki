@@ -36,7 +36,7 @@ jobs:
       - name: Open the packaged game offline
         run: npm run test:site
       - name: Verify menu transitions and steering with a simulated controller
-        run: node tests/controller.mjs
+        run: node tests/controller.mjs --input-only
       - name: Exercise the hosted game with the release security policy
         run: npm run test:pages
       - name: Check homepage, video, OpenSki skill prompt and all four sports
