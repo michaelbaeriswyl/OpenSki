@@ -139,6 +139,17 @@ test('a counter with an older alarm adopts the shorter window on first use', asy
   assert.equal(storage.getAlarm(), Date.parse('2027-01-01'));
 });
 
+test('a new count replaces a stale alarm after all old rows expire', async t => {
+  const { storage, post, expire } = fixture(t);
+  storage.sql.exec("INSERT INTO daily (day, play) VALUES ('2026-11-30', 1)");
+  storage.setAlarm(Date.parse('2027-02-28'));
+  assert.equal((await post('home')).status, 204);
+  assert.equal(storage.sql.exec('SELECT * FROM daily').length, 1);
+  Date.now.mock.mockImplementation(() => Date.parse('2027-01-30'));
+  await expire();
+  assert.equal(storage.sql.exec('SELECT * FROM daily').length, 0);
+});
+
 test('expires each UTC day after 30 days even without new traffic', async t => {
   const { post, report, expire, storage } = fixture(t);
   await post('play');

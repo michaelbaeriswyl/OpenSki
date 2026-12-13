@@ -91,7 +91,8 @@ export class DailyCounts {
     if (request.method !== 'POST' || !events.includes(name)) return empty(400);
     this.sql.exec(`INSERT INTO daily (day, ${name}) VALUES (?, 1)
       ON CONFLICT(day) DO UPDATE SET ${name} = ${name} + 1`, day(now));
-    if (await this.storage.getAlarm() === null) await this.scheduleExpiry();
+    const alarm = await this.storage.getAlarm();
+    if (alarm === null || alarm > Date.parse(day(now)) + retention) await this.scheduleExpiry();
     return empty(204);
   }
 
