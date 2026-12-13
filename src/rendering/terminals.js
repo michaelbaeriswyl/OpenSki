@@ -1,0 +1,146 @@
+import {castStructure} from './structure-shadows.js';
+import * as T from 'three';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {liftLayout} from '../world/lifts.js';
+import {contains} from '../world/footprint.js';
+
+// Each side of the return deck needs a load path into a real roof
+// facet. Some mapped terminals extend well past the edge of a roof.
+function footings(faces,origin,local){
+  const triangles=faces.map(face=>face.map(([x,z,y])=>
+    new T.Vector3(x,y,z).sub(origin).applyMatrix4(local)));
+  const hit=new T.Vector3(),ray=new T.Ray(new T.Vector3(),new T.Vector3(0,-1,0));
+  const feet=[];
+  for(const side of [-1,1]){
+    const hits=[];
+    for(let i=-14;i<=14;i++){
+      ray.origin.set(1.18*side,20,i*.25);
+      let high=-Infinity;
+      for(const tri of triangles){
+        if(ray.intersectTriangle(...tri,false,hit))high=Math.max(high,hit.y);
+      }
+      if(Number.isFinite(high))hits.push({x:ray.origin.x,z:ray.origin.z,y:high});
+    }
+    if(hits.length){
+      const inset=Math.floor(hits.length/5);
+      feet.push(hits[inset],hits[hits.length-1-inset]);
+    }
+  }
+  return feet;
+}
+
+// A lift alignment by itself does not imply a building. Only dress endpoints
+// that coincide with a surveyed roof. The machinery is illustrative.
+export function stationSites(land){
+  const sites=new Map(),{lines}=liftLayout(land);
+  for(const {points,name} of land.lifts){
+    for(const upper of [false,true]){
+      const [x,z]=points.at(upper?-1:0),[nx,nz]=points.at(upper?-2:1);
+      const id=land.roofs.findIndex(({rings})=>contains(rings,x,z,1));
+      if(id<0)continue;
+      const y=land.height(x,z);
+      const angle=Math.atan2(nx-x,nz-z);
+      // Pick a sampled cable joint beyond the roof edge. Keep the seat
+      // clear of the snow and the existing collision envelope.
+      const local=new T.Matrix4().makeRotationY(-angle);
+      const origin=new T.Vector3(x,y,z);
+      let grip;
+      for(const vertex of lines){
+        const p=vertex.clone().sub(origin).applyMatrix4(local);
+        if(p.z<12||p.z>42||Math.abs(p.x-2.7)>.44||vertex.y-land.height(vertex.x,vertex.z)<7)continue;
+        if(points.some(([u,v])=>Math.hypot(u-vertex.x,v-vertex.z)<4.8))continue;
+        if(land.roofs.some(({rings})=>contains(rings,vertex.x,vertex.z,1.9)))continue;
+        if(!grip||Math.abs(p.z-15)<Math.abs(grip.z-15))grip=p;
+      }
+      const feet=footings(land.roofs[id].faces,origin,local);
+      sites.set(id,{name,upper,x,y,z,angle,grip,feet,roof:land.buildings[id][5]-y});
+    }
+  }
+  return sites;
+}
+
+// Local +Z faces the next support. The hauls pass through the roller
+// crowns at +/-2.7 m and wrap around a horizontal wheel at the last roller.
+export function terminal(site){
+  const {x,y,z,angle,upper,name,roof}=site;
+  const parts=[],steel=0x56616b,iron=0x26323d,snow=0xe7eef5,glass=0x355467;
+  const add=(g,color,a,b,c)=>{
+    g.translate(a,b,c);
+    const rgb=new T.Color(color),count=g.attributes.position.count;
+    const tint=new T.BufferAttribute(new Float32Array(3*count),3);
+    for(let i=0;i<count;i++)tint.setXYZ(i,rgb.r,rgb.g,rgb.b);
+    g.setAttribute('color',tint);
+    parts.push(g);
+  };
+  const box=(color,a,b,c,w,h,d)=>add(new T.BoxGeometry(w,h,d),color,a,b,c);
+  const length=upper?12:16;
+  // Raised cap with rolled side cheeks and a shallow snow load.
+  box(iron,0,12.02,0,7.45,.38,length);
+  box(snow,0,12.31,0,7.48,.24,length+.08);
+  for(const side of [-1,1]){
+    add(new T.BoxGeometry(.75,.19,length).rotateZ(-side*.67),steel,side*3.94,11.84,0);
+    box(iron,side*4.18,11.1,0,.13,1.05,length);
+    box(steel,side*4.18,10.49,0,.23,.22,length);
+    const count=upper?9:12;
+    for(let i=0;i<count;i++){
+      const bay=length/count;
+      box(i%2?glass:0x456277,side*4.25,11.14,(i+.5)*bay-length/2,.04,.88,bay-.085);
+    }
+    box(steel,side*1.18,(roof+11)/2,0,.38,12-roof,3.6);
+    box(iron,side*1.18,10.23,0,.62,.3,length);
+    for(const u of [-1,1]){
+      box(0xffca79,side*1.18,10.05,u*(length/2-.5),.32,.09,.62);
+      box(iron,side*1.18,(roof+10)/2,u*1.55,.55,10.5-roof,.36);
+    }
+  }
+  add(new T.TorusGeometry(2.7,.135,6,32).rotateX(Math.PI/2),0xbc4928,0,11.25,-.745);
+  for(let i=0;i<5;i++)add(new T.BoxGeometry(5.32,.17,.15).rotateY(i*Math.PI/5),steel,0,11.25,-.745);
+  add(new T.CylinderGeometry(.45,.45,1.05,12),iron,0,11.35,-.745);
+  // Service walkway under the wheel, guardrails and a contrasting edge.
+  const deck=length-1;
+  box(steel,0,roof+.14,0,7.75,.28,deck);
+  box(snow,0,roof+.31,0,7.74,.1,deck);
+  box(iron,0,roof-.19,0,4.1,.4,deck-.1);
+  for(const foot of site.feet){
+    const bottom=foot.y-.24;
+    // Precast pier, with a steel bearing just below the deck.
+    box(0x98938b,foot.x,(roof+bottom)/2,foot.z,.62,roof-bottom,.53);
+    box(steel,foot.x,roof-.09,foot.z,.86,.16,.78);
+  }
+  // Connect the lift head to the upper floor with a glazed service core.
+  box(iron,0,(roof+10.16)/2,0,3,10.16-roof,deck*.61);
+  for(let i=-2;i<=2;i++){
+    for(const side of [-1,1]){
+      box(i===1?0xb49267:glass,side*1.52,(roof+10.24)/2,i*deck*.118,.06,9.32-roof,deck*.11);
+    }
+  }
+  for(const side of [-1,1]){
+    for(let i=-4;i<=4;i++)box(steel,side*3.79,roof+.83,deck*i/8,.08,1.16,.08);
+    for(const k of [-1,1]){
+      box(steel,side*3.79,(roof+10.5)/2,k*(deck/2-.64),.18,10.5-roof,.23);
+      box(steel,side*2.46,roof-.34,k*deck*.32,2.5,.49,.23);
+    }
+    for(const h of [.79,1.38])box(steel,side*3.79,roof+h,0,.08,.07,deck);
+    box(upper?0xe89832:0xc44725,side*3.86,roof+.17,0,.12,.17,deck);
+  }
+  if(site.grip){
+    const {x:a,y:b,z:c}=site.grip;
+    box(steel,a,b,c,.25,.23,.52);
+    box(iron,a,b-1.02,c,.11,2.02,.12);
+    box(steel,a,b-2,c,2.54,.12,.13);
+    for(const sign of [-1,1]){
+      box(steel,a+sign*1.22,b-2.72,c,.095,1.55,.1);
+      box(iron,a+sign*1.22,b-3.4,c,.12,.18,.83);
+    }
+    for(const i of [-1.5,-.5,.5,1.5]){
+      box(iron,a+i*.59,b-3.4,c,.56,.15,.73);
+      box(glass,a+i*.59,b-3.01,c-.29,.56,.65,.12);
+    }
+    box(steel,a,b-2.87,c+.32,2.54,.075,.075);
+  }
+  const mesh=new T.Mesh(mergeGeometries(parts),new T.MeshStandardMaterial({vertexColors:true,metalness:.18,roughness:.48}));
+  mesh.position.set(x,y,z);mesh.rotation.y=angle;
+  mesh.name=name+(upper?' upper terminal':' lower terminal');
+  castStructure(mesh);
+  return mesh;
+}

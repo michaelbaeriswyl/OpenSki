@@ -1,0 +1,32 @@
+# Run the website locally
+
+Use Node 24. Start with a clean output folder. Packaging rejects unexpected files.
+
+```sh
+npm ci
+npx playwright install chromium
+npm run test:launch
+npx wrangler@4.173.1 dev --local --ip 127.0.0.1 --port 8784
+```
+
+Open the local address Wrangler prints. You can also open `web-dist/index.html` offline. External links need internet access.
+
+The [Worker](../wrangler.jsonc) serves files from `web-dist/` and handles `/_counts`. It has no public route. Preview URLs and workers.dev are disabled. Keep the source, test reports and raw inputs outside this folder.
+
+To update the illustration, run `node tools/website-relief.mjs`. For the film, run `node tools/film.mjs` with Chromium and ffmpeg. Rebuild the website after either change. Keep the [icon license](../website/media/icons.txt) with the media.
+
+## See how people play
+
+The homepage and hosted Schwarzsee game send counts only on openski.dev and www.openski.dev. Offline games and other mountains skip them. Home and Game count page loads. Copies counts successful **Copy prompt** button presses. Each sport counts starts and restarts. Resuming a run and copying text by hand add nothing.
+
+These are approximate totals. Repeats and bots can count. Players can opt out with Do Not Track or Global Privacy Control.
+
+The Worker saves daily totals for 90 days in one SQLite Durable Object. OpenSki stores no IP addresses, cookies, player IDs or prompt text. Cloudflare handles the network requests.
+
+For hosting, deploy the Worker with its assets. Set `COUNTS_TOKEN` as a Worker secret using 32 random bytes encoded as hex. Keep it out of Git and the browser. Without the secret, nobody can read the report.
+
+To see active days and totals, load that secret into your local environment and run `node tools/counts.mjs`. It reads the live report from www.openski.dev. Use `node tests/counts.mjs` to try it with sample data offline.
+
+## Time the first run
+
+With the preview running, open another terminal and run `node tests/web-startup.mjs`. It checks the game against your build, then measures 20 cold starts and one reload in Chromium. The test simulates 10 Mbps with 40 ms latency. It uses software rendering. Check performance on real hardware separately.

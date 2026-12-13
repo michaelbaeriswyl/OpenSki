@@ -1,0 +1,45 @@
+name: OpenSki checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: openski-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: npm ci
+      - name: Build and verify terrain, motion, packaging and notices
+        run: npm run check
+      - name: Test the default start and replay named runs on Schwarzsee
+        run: npm run check:runs -- schwarzsee --defaultStart --route=named
+      - name: Keep build output out of version control
+        run: git diff --exit-code && test -z "$(git ls-files -- dist pages-dist web-dist .build node_modules examples)"
+      - run: npx playwright install --with-deps chromium
+      - name: Open the packaged game offline
+        run: npm run test:site
+      - name: Verify menu transitions and steering with a simulated controller
+        run: node tests/controller.mjs
+      - name: Exercise the hosted game with the release security policy
+        run: npm run test:pages
+      - name: Check homepage, video, OpenSki skill prompt and all four sports
+        run: npm run test:launch
+      - name: Play an isolated mountain without Schwarzsee files
+        run: npm run test:mountain

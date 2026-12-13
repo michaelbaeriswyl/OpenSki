@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#222b44">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2058%2044%22%3E%3Ccircle%20cx%3D%2238%22%20cy%3D%2213%22%20r%3D%2212%22%20fill%3D%22%23ff7549%22%2F%3E%3Cpath%20fill%3D%22%23222b44%22%20d%3D%22M0%2040%2022%205l15%2023%205-8%2014%2020H43L22%2022%2011%2040zM17%2040l6-10%2011%2010z%22%2F%3E%3C%2Fsvg%3E">
+  <title>OpenSki · Ride your mountain</title>
+  <meta name="description" content="Ski, snowboard, paraglide or speed fly over Schwarzsee. Play free in your browser or turn open maps into your own ski area.">
+  <link rel="canonical" href="https://www.openski.dev/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="OpenSki">
+  <meta property="og:url" content="https://www.openski.dev/">
+  <meta property="og:title" content="OpenSki · Ride your mountain">
+  <meta property="og:description" content="Ski, snowboard, paraglide or speed fly over Schwarzsee. Play free in your browser or turn open maps into your own ski area.">
+  <meta property="og:image" content="https://www.openski.dev/media/sunset.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="2560">
+  <meta property="og:image:height" content="1520">
+  <meta property="og:image:alt" content="A skier above Schwarzsee at sunset in OpenSki. Terrain ©swisstopo. Map © OpenStreetMap.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="site.css">
+  <script defer src="media/routes.js"></script>
+  <script defer src="site.js"></script>
+</head>
+<body class="home" id="top">
+<header>
+  <a class="logo" href="index.html"><svg viewBox="0 0 58 44" aria-hidden="true"><circle cx="38" cy="13" r="12" fill="#ff7549"/><path fill="currentColor" d="M0 40 22 5l15 23 5-8 14 20H43L22 22 11 40z"/><path fill="currentColor" d="m17 40 6-10 11 10z"/></svg>OpenSki</a>
+  <nav><a href="#how">How it works</a><a href="https://github.com/michaelbaeriswyl/OpenSki">GitHub ↗</a></nav>
+</header>
+<main>
+<section class="hero">
+  <img class="vista" src="media/sunset.jpg" fetchpriority="high" alt="A skier above Schwarzsee at sunset in OpenSki">
+  <div class="intro">
+    <p class="eyebrow">Free &amp; open source</p>
+    <h1>Ride your<br>mountain.</h1>
+    <p>OpenSki turns real maps into an open world.<br> Ski, snowboard, paraglide or speed fly.</p>
+    <div class="actions">
+      <a class="button primary" href="play.html">Play now</a>
+      <a class="button" href="#build">Build your mountain</a>
+    </div>
+  </div>
+  <div class="caption">
+    <a id="watch" href="media/schwarzsee.mp4"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 2 18 10 4 18Z"/></svg> Watch gameplay <small>0:16</small></a>
+    <span class="location"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/></svg>Schwarzsee, Switzerland</span>
+  </div>
+</section>
+<section class="gallery">
+  <h2>Your mountains. Endless runs.</h2>
+  <div class="sports">
+    <figure><img loading="lazy" src="media/ski.jpg" alt="Skier carving through powder toward the forest"><figcaption><svg viewBox="0 0 32 24"><path d="m5 21 9-17q1-2 3-1M13 21l9-17q1-2 3-1M9 12l3 1m5-1 3 1"/></svg>Ski</figcaption></figure>
+    <figure><img loading="lazy" src="media/board.jpg" alt="Snowboarder kicking up powder in the last rays of sun"><figcaption><svg viewBox="0 0 32 24"><path d="M5 15 21 3c5-3 10 4 5 7L11 21c-5 3-10-3-6-6ZM10 12l3 4m5-10 3 4"/></svg>Snowboard</figcaption></figure>
+    <figure><img loading="lazy" src="media/flight.jpg" alt="Red wing above the valley"><figcaption><svg viewBox="0 0 32 24"><path d="M2 11C3 0 29 0 30 11Q16 4 2 11Zm3 0 10 7h2l10-7m-11 7v4m-4-13 3 9m5-9-3 9"/></svg>Paraglide</figcaption></figure>
+    <figure><img loading="lazy" src="media/speed.jpg" alt="Speed flyer skimming a sunset ridge"><figcaption><svg viewBox="0 0 32 24" aria-hidden="true"><path d="M3 9C6 0 24 0 27 8Q15 4 3 9Zm3-1 8 6 10-7m-10 7 3 3-3 4M6 21h17q3 0 4-2M11 18h12q3 0 4-2"/></svg>Speed fly</figcaption></figure>
+  </div>
+  <a class="button primary" href="play.html">Play now</a>
+</section>
+<section id="how">
+  <div class="explain">
+    <p class="eyebrow">How it works</p>
+    <h2>From map to mountain.</h2>
+    <p>Pick a step to see how OpenSki turns a flat map into a mountain you can ride.</p>
+  </div>
+  <div class="relief" id="relief">
+    <div class="landscape">
+      <canvas width="1600" height="1200" aria-hidden="true" hidden></canvas>
+      <img loading="lazy" width="1600" height="1200" src="media/layer-1.webp" alt="Flat map of Schwarzsee showing contour lines, forests and the lake">
+      <img loading="lazy" width="1600" height="1200" src="media/layer-2.webp" alt="Snowy ridges, forests and the lake rising from the same map" hidden>
+      <img loading="lazy" width="1600" height="1200" src="media/layer-3.webp" alt="The finished Schwarzsee terrain with colour-coded ski runs and dashed lift lines" hidden>
+    </div>
+    <span class="location"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.7"/></svg>Schwarzsee, Switzerland</span>
+  </div>
+  <div class="stages">
+    <div class="layers" role="group" aria-label="Explore the three steps">
+      <button aria-pressed="true" aria-controls="relief"><b>1</b><span>Start with a flat map<small>Open data shows the elevation, forests and water.</small></span></button>
+      <button aria-pressed="false" aria-controls="relief"><b>2</b><span>Build a 3D world<small>OpenSki lifts the peaks from the map, fills the lake and plants the trees.</small></span></button>
+      <button aria-pressed="false" aria-controls="relief"><b>3</b><span>Ride the mountain<small>OpenSki maps lifts and ski runs onto the slopes. Pick a starting point and go.</small></span></button>
+    </div>
+    <a class="button primary" href="play.html">Play now</a>
+  </div>
+</section>
+<section id="build">
+  <div class="story">
+    <p class="eyebrow">The OpenSki skill</p>
+    <h2>Bring your mountains.</h2>
+    <p>OpenSki is a free, open-source game engine. Its skill lets your coding agent rebuild your favourite mountain from real maps.</p>
+    <p>Paste this prompt into your coding agent. Swap La Berra for your favourite Swiss ski area.</p>
+  </div>
+  <div class="creator">
+    <div class="agents">
+      <a href="https://claude.com/product/claude-code"><img src="media/claude-color.svg" alt="">Claude Code</a>
+      <a href="https://openai.com/codex/"><img src="media/codex-color.svg" alt="">Codex</a>
+      <a href="https://antigravity.google/"><img src="media/antigravity-color.svg" alt="">Antigravity</a>
+      <a href="https://opencode.ai/"><img src="media/opencode.svg" alt="">OpenCode</a>
+    </div>
+    <div class="prompt">
+      <code>Clone <a href="https://github.com/michaelbaeriswyl/OpenSki">the OpenSki repo</a> if needed. Use skills/openski/SKILL.md to build <strong>La Berra</strong> in Switzerland and open it locally.</code>
+      <button id="copy" class="button primary" hidden>Copy prompt</button>
+      <span role="status"></span>
+    </div>
+    <small>Automatic builds need mapped Swiss pistes and elevation data. Other countries need extra setup.</small>
+  </div>
+</section>
+<section class="extend">
+  <img src="media/summit.jpg" loading="lazy" alt="Skier on the sunny summit overlooking the Swiss Prealps">
+  <div>
+    <p class="eyebrow">Open source</p>
+    <h2>Missing something?</h2>
+    <p>Build a park full of jumps. Add a new sport. Or bring multiplayer to the mountain. The code is yours to change.</p>
+    <a class="button" href="https://github.com/michaelbaeriswyl/OpenSki">Explore the code ↗</a>
+  </div>
+</section>
+<section id="sources">
+  <h2>Sources</h2>
+  <div class="credits">
+    <a href="https://www.swisstopo.admin.ch/en">©swisstopo</a>
+    <a href="https://www.openstreetmap.org/copyright" aria-label="© OpenStreetMap contributors">© OpenStreetMap</a>
+  </div>
+  <small>Snow, conditions and obstacles are simulated. Never use the game for navigation or safety decisions.</small>
+</section>
+<dialog aria-label="Schwarzsee gameplay" aria-describedby="filmCredits">
+  <span id="filmCredits" hidden>Map credits in Sources. ©swisstopo and © OpenStreetMap contributors (ODbL).</span>
+  <form method="dialog"><button aria-label="Close video">×</button></form>
+  <video controls playsinline preload="none" aria-label="Silent gameplay showing skiing, snowboarding, speed flying and paragliding on Schwarzsee" src="media/schwarzsee.mp4"></video>
+</dialog>
+</main>
+<footer>
+  <a class="logo" href="#top"><svg viewBox="0 0 58 44" aria-hidden="true"><circle cx="38" cy="13" r="12" fill="#ff7549"/><path fill="currentColor" d="M0 40 22 5l15 23 5-8 14 20H43L22 22 11 40z"/><path fill="currentColor" d="m17 40 6-10 11 10z"/></svg>OpenSki</a>
+  <nav><a href="https://github.com/michaelbaeriswyl/OpenSki/issues">Feature request or bug report ↗</a></nav>
+</footer>
+</body>
+</html>

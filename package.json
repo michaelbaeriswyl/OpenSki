@@ -1,0 +1,40 @@
+{
+  "description": "Ride a mountain in four sports and build a new ski area from open terrain data.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/michaelbaeriswyl/OpenSki.git"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "leaflet": "^1.9.4",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.12",
+    "playwright": "^1.64.1"
+  },
+  "name": "openski",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#mountain/*": "./mountains/schwarzsee/*"
+  },
+  "scripts": {
+    "create:mountain": "node tools/create.mjs",
+    "check:mountains": "node tools/verify-mountains.mjs",
+    "check:runs": "node tools/check-runs.mjs",
+    "test:mountain": "node tests/mountain.mjs && node tests/creator-launch.mjs",
+    "check": "node tests/counts.mjs && node tests/gamepad.mjs && npm run check:mountains && node tests/pack.mjs && node tests/elevation.mjs && node tests/solar.mjs && node tests/vector-fields.mjs && npm run build && node tests/package.mjs && npm run test:licenses && node tests/simulation/run.mjs",
+    "build:launch": "npm run build:pages && node tools/launch.mjs",
+    "test:launch": "npm run build:launch && node tests/launch.mjs",
+    "build:pages": "node tools/build-site.mjs --pages",
+    "test:pages": "npm run build:pages && node tests/site.mjs --pages",
+    "test:site": "node tests/site.mjs",
+    "build:site": "node tools/build-site.mjs",
+    "test:licenses": "node tests/licenses.mjs",
+    "build": "npm run build:site",
+    "test": "npm run test:kaiseregg && npm run test:licenses",
+    "test:kaiseregg": "npm run build && node tests/simulation/run.mjs && node tests/browser.mjs && node tests/controller.mjs"
+  }
+}

@@ -1,0 +1,127 @@
+{
+  "schema": 1,
+  "id": "schwarzsee",
+  "name": "Schwarzsee",
+  "country": "Switzerland",
+  "date": "2027-01-12",
+  "crs": "EPSG:2056",
+  "origin": [
+    2586000,
+    1171000
+  ],
+  "sizeMetres": 6000,
+  "overview": [900,1780,5120,5000],
+  "compactOverview": [1120,2000,5420,4660],
+  "starts": [
+    {
+      "name": "Top lift",
+      "x": 4564.25,
+      "z": 3507.25,
+      "heading": 284
+    },
+    {
+      "name": "Summit",
+      "x": 4855,
+      "z": 4186,
+      "heading": 289
+    },
+    {
+      "name": "Lake view",
+      "x": 2750,
+      "z": 3760,
+      "heading": 302
+    },
+    {
+      "name": "Village",
+      "x": 2207,
+      "z": 2069,
+      "heading": 145
+    }
+  ],
+  "summit": {
+    "x": 4850,
+    "z": 4187,
+    "heading": 220
+  },
+  "labels": [
+    {
+      "x": 1900,
+      "z": 2720,
+      "text": "Schwarzsee",
+      "kind": "lake"
+    },
+    {
+      "x": 2470,
+      "z": 2130,
+      "text": "Gypsera",
+      "kind": "minor"
+    },
+    {
+      "x": 2890,
+      "z": 3490,
+      "text": "Riggisalp",
+      "kind": "minor"
+    },
+    {
+      "x": 4550,
+      "z": 3580,
+      "text": "Kaiseregg lift",
+      "kind": "minor"
+    },
+    {
+      "x": 4855,
+      "z": 4210,
+      "text": "Kaiseregg",
+      "kind": "peak",
+      "elevation": 2185
+    }
+  ],
+  "credit": "©swisstopo",
+  "description": "From the lakeshore to the summit of Kaiseregg, you can explore a 6 × 6 km stretch of the Swiss Prealps in the canton of Fribourg.",
+  "source": "swissALTI3D and swissTLM3D supply the terrain and lake outline. DHM25 fills in the distant ridgelines. swissSURFACE3D Raster gives tree cover and heights. swissBUILDINGS3D supplies building outlines and roofs. Winter sports railways supply lift alignments. We use OpenStreetMap to place roads and pistes and check the lake outline.",
+  "layers": {
+    "height": {
+      "path": "mountains/schwarzsee/height.gz",
+      "provider": "swisstopo",
+      "side": 3000,
+      "spacingMetres": 2,
+      "sha256": "8164d59fe1c5eb3c17135a7ecc1a50e6fc415456df05298274ea8d19f2a69512"
+    },
+    "horizon": {
+      "path": "mountains/schwarzsee/horizon.gz",
+      "provider": "swisstopo",
+      "side": 1201,
+      "spacingMetres": 50,
+      "sha256": "6b46796f0a3ba9d9b1db47d2aea520a5e62d2de1ab30a8a6f6f363b0d2afa5a7"
+    },
+    "water": {
+      "path": "mountains/schwarzsee/water.gz",
+      "provider": "swisstopo",
+      "side": 3000,
+      "spacingMetres": 2,
+      "sha256": "534a99075cfbeadf077f09d0e8cf4660bae45507c91ac7d7517529d9e72b7f3b"
+    },
+    "trees": {
+      "path": "mountains/schwarzsee/trees.gz",
+      "provider": "swisstopo",
+      "side": 1000,
+      "spacingMetres": 6,
+      "sha256": "abcd40b29af39c2c4657c7dd4b397698d1de8d554aa84108caee592c4d9dab82"
+    },
+    "features": {
+      "path": "mountains/schwarzsee/features.json",
+      "provider": "swisstopo",
+      "sha256": "b7c5af455fc6f2d64758b62c1d5ab4aa454f0de62fa15bf4f9ea2eb282b87843"
+    },
+    "pistes": {
+      "path": "mountains/schwarzsee/pistes.json",
+      "provider": "OpenStreetMap",
+      "sha256": "b4c586a6a354cf1a8efef46fe49fabe4a698f1379657070f8dd5dcb86396b0e0"
+    },
+    "roads": {
+      "path": "mountains/schwarzsee/roads.json",
+      "provider": "OpenStreetMap",
+      "sha256": "5a0d0ac3d484da3da134572d722522744a0282e00f1334f2ffcbbd3888ba2052"
+    }
+  }
+}

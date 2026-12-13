@@ -1,0 +1,73 @@
+import {resolve} from 'node:path';
+import {readPack,usesOSM} from './pack.mjs';
+import {createHash} from 'node:crypto';
+import {notices} from './notices.mjs';
+import {compactGrid} from './elevation.mjs';
+import {build} from 'esbuild';
+import {readFileSync,writeFileSync,mkdirSync,lstatSync} from 'node:fs';
+const read=file=>readFileSync(file,'utf8');
+const args=process.argv.slice(2).filter(a=>a!=='--pages');
+if(args.length&&(args.length!==2||args[0]!=='--mountain'))throw Error('Expected --mountain <id>');
+const pack=readPack(args[1]??'schwarzsee');
+const osm=usesOSM(pack);
+const counts=process.argv.includes('--pages')&&pack.id==='schwarzsee';
+const escape=value=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const link='<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
+const fields={
+  PRIVACY:counts?'<h3>Privacy</h3><p>On openski.dev we count game loads and runs by sport. No cookies or player IDs.</p>':'',
+  VERSION:escape(JSON.parse(read('package.json')).version.replace(/\.0$/,'')),
+  DIGEST:createHash("sha256").update(JSON.stringify(pack)).digest("hex"),
+  ID:pack.id,NAME:escape(pack.name),CREDIT:escape(pack.credit),
+  AREA:escape(pack.country?pack.name+', '+pack.country:pack.name),
+  DESCRIPTION:escape(pack.description),SOURCE:escape(pack.source),
+  OSM_DETAILS:osm?'<h3>Map data</h3><p class="credit">'+link+' · <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a></p>':''
+};
+const elevations = {
+  name: 'compact-elevations',
+  setup(builder) {
+    builder.onLoad({filter: /[\\/](height|horizon)\.gz$/}, ({path}) => {
+      const absolute = path === resolve(pack.layers.horizon.path);
+      const layer = absolute ? pack.layers.horizon : pack.layers.height;
+      if (path !== resolve(layer.path)) return;
+      return {contents: compactGrid(readFileSync(path), layer.side, absolute), loader: 'binary'};
+    });
+  }
+};
+const {outputFiles,metafile}=await build({define:{COUNT_RUNS:String(counts)},plugins:[elevations],metafile:true,alias:{'#mountain':resolve('mountains',pack.id)},entryPoints:['src/app/main.js'],bundle:true,minify:true,write:false,loader:{'.gz':'binary'},legalComments:'inline'});
+// Check transitive imports as well as the files in dist. A temporary
+// fixture can resolve dependencies from its parent node_modules.
+for(const path of Object.keys(metafile.inputs)){
+  if(!path.startsWith('src/')&&!path.startsWith('mountains/'+pack.id+'/')&&
+      !/^(?:\.\.\/)*node_modules\//.test(path))
+    throw Error('Unexpected game dependency: '+path);
+}
+const leaflet=read(new URL(import.meta.resolve('leaflet/dist/leaflet.css'))).replace(/url\([^)]*\)/g,'none');
+// One pass over the trusted template. Metadata is text, even if it
+// contains another placeholder, a replacement pattern or a dollar sign.
+Object.assign(fields,{
+  LEAFLET:leaflet,LICENSES:notices(true).replaceAll('&','&amp;').replaceAll('<','&lt;'),
+  ROADS:readFileSync(pack.layers.roads.path).toString('base64'),
+  PISTE_LABEL:JSON.parse(read(pack.layers.pistes.path)).shoreline?'Pistes and shoreline':'Pistes',
+  PISTES:readFileSync(pack.layers.pistes.path).toString('base64'),
+  STYLE:read('src/app/style.css').replace('/* SUMMIT */',()=>
+    pack.id==='schwarzsee'?readFileSync('src/app/assets/summit.jpg').toString('base64'):''),
+  SCRIPT:outputFiles[0].text.replace(/<\/script/gi,'<\\/script')
+});
+const template=read('src/app/template.html');
+// A portable build identifier. A source export has no Git metadata.
+fields.BUILD=createHash('sha256').update(template).update(JSON.stringify(fields)).digest('hex').slice(0,8);
+const html=template.replace(/{{([A-Z_]+)}}|\/\* ([A-Z_]+) \*\//g,(_,key,slot)=>{
+  if(!Object.hasOwn(fields,key??slot))throw Error('Unknown template slot');
+  return fields[key??slot];
+});
+mkdirSync('.build',{recursive:true});
+const path='.build/openski.html';
+const prior=lstatSync(path,{throwIfNoEntry:false});
+if(!lstatSync('.build').isDirectory()||(prior&&(!prior.isFile()||prior.nlink!==1)))
+  throw Error('Expected a local build directory and regular output file');
+// Keep the script pin on static hosts that do not apply a headers file.
+const script=html.match(/<script>([\s\S]*?)<\/script>/i)[1].replace(/\r\n?/g,'\n');
+const hash=createHash('sha256').update(script).digest('base64');
+const policy="default-src 'none'; script-src 'sha256-"+hash+"'; style-src 'unsafe-inline'; img-src data: blob:; "+(counts?"connect-src 'self'; ":"")+"base-uri 'none'; form-action 'none'";
+writeFileSync(path,html
+  .replace('<title>',()=>'<meta http-equiv="Content-Security-Policy" content="'+policy+'">\n<title>'));

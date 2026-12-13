@@ -1,0 +1,137 @@
+import {receiveSun} from '../rendering/prop-shade.js';
+import {castStructure} from '../rendering/structure-shadows.js';
+import * as T from 'three';
+import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
+import {powderLightGLSL} from '../rendering/water.js';
+import {fadeDetail} from '../rendering/detail.js';
+
+// One local frame for the rollers, crossarm and both cable attachment points.
+// The lift alignments are supplied by the pack. The machinery is illustrative.
+const rollerOffsets=[-.745,-.25,.25,.745];
+export function supports(land,points){
+  return points.map(([x,z],i)=>{
+    const a=points[Math.max(0,i-1)],b=points[Math.min(points.length-1,i+1)];
+    const angle=Math.atan2(b[0]-a[0],b[1]-a[1]);
+    const y=land.height(x,z),c=Math.cos(angle),s=Math.sin(angle);
+    const anchors=[-2.7,2.7].map(u=>rollerOffsets.map(v=>
+      new T.Vector3(x+u*c+v*s,y+11.25,z-u*s+v*c)));
+    return {x,y,z,angle,anchors};
+  });
+}
+
+function model(){
+  const core=[],detail=[];
+  const zinc=0x899499,bright=0xbdc7cc,iron=0x35434d,black=0x252c31,snow=0xe4edf7;
+  function part(list,geometry,color,x,y,z,angle=0){
+    geometry.rotateZ(angle);geometry.translate(x,y,z);
+    const n=geometry.attributes.position.count,rgb=new Float32Array(3*n),c=new T.Color(color);
+    for(let i=0;i<n;i++)c.toArray(rgb,3*i);
+    geometry.setAttribute('color',new T.BufferAttribute(rgb,3));list.push(geometry);
+  }
+  function box(list,color,x,y,z,w,h,d,angle){
+    part(list,new T.BoxGeometry(w,h,d),color,x,y,z,angle);
+  }
+  function tube(list,color,x,y,z,r,base,h,angle){
+    part(list,new T.CylinderGeometry(r,base,h,12),color,x,y,z,angle);
+  }
+  tube(core,0x888988,0,-.19,0,.61,.66,1.47);
+  tube(core,zinc,0,5.58,0,.234,.423,10.46);
+  tube(core,0xd34b1a,0,1.4,0,.515,.535,1.95);
+  box(core,iron,0,10.58,0,5.90,.34,.51);
+  box(core,snow,0,10.79,0,5.98,.095,.54);
+  for(const h of [.62,2.23,4.24,8.42])tube(detail,iron,0,h,0,h<3?.54:.40,h<3?.54:.40,.065);
+  for(const sign of [-1,1]){
+    box(core,zinc,sign*.94,9.93,0,.15,2.12,.16,-sign*.98);
+    box(detail,bright,sign*.18,6.77,-.458,.042,8.75,.049);
+    const u=sign*2.7;
+    box(core,iron,u,10.9,0,.21,.185,1.96);
+    for(const v of rollerOffsets){
+      tube(detail,black,u,11.05,v,.20,.20,.14,Math.PI/2);
+      tube(detail,bright,u,11.05,v,.116,.116,.165,Math.PI/2);
+    }
+    box(detail,bright,sign*1.68,10.7,.525,2.28,.083,.52);
+    box(detail,iron,sign*1.68,11.19,.78,2.29,.041,.041);
+    for(const u of [.61,1.68,2.75])box(detail,zinc,sign*u,10.95,.78,.04,.53,.04);
+  }
+  for(let y=2.62;y<10.6;y+=.31)box(detail,bright,0,y,-.46,.39,.034,.042);
+  return [mergeGeometries(core),mergeGeometries(detail)];
+}
+
+export function liftLayout(land){
+  const stations=[],lines=[];
+  for(const lift of land.lifts){
+    const row=supports(land,lift.points);
+    stations.push(...row);
+    for(let i=0;i<row.length;i++)for(let j=0;j<2;j++){
+      const rollers=row[i].anchors[j];
+      for(let k=1;k<rollers.length;k++)lines.push(rollers[k-1],rollers[k]);
+      if(!i)continue;
+      const a=row[i-1].anchors[j].at(-1),b=rollers[0];
+      let prev=a;
+      const sag=Math.min(2.3,a.distanceTo(b)*.012);
+      for(let k=1;k<=16;k++){
+        const t=k/16,p=a.clone().lerp(b,t);
+        p.y-=4*t*(1-t)*sag;
+        lines.push(prev,p);prev=p;
+      }
+    }
+  }
+  return {stations,lines};
+}
+
+// The wire is only one pixel wide. Integrate the visible fraction of a
+// thin powder cap into that pixel. A second line would flicker or double
+// the apparent diameter at flying distances.
+function frost(cables,lines,land,sky,horizon){
+  const height=lines.map(p=>p.y-land.height(p.x,p.z));
+  cables.geometry.setAttribute('clearance',new T.Float32BufferAttribute(height,1));
+  cables.material.onBeforeCompile=shader=>{
+    Object.assign(shader.uniforms,{cableSun:sky.sun,cableHorizon:horizon});
+    shader.vertexShader=powderLightGLSL+`
+      uniform vec3 cableSun;
+      uniform sampler2D cableHorizon;
+      attribute float clearance;
+      varying vec4 cap;
+    `+shader.vertexShader.replace('#include <begin_vertex>',`
+      #include <begin_vertex>
+      float obstruction=textureLod(cableHorizon,position.xz/6000.,0.).r*63.75;
+      float lit=smoothstep(0.,.035,cableSun.y)*(1.-smoothstep(0.,2.5,obstruction-clearance));
+      vec3 snow=powderLight(1.,lit*smoothstep(-.07,.75,cableSun.y));
+      vec3 eye=cameraPosition-position;
+      float above=eye.y/max(.01,length(eye));
+      cap=vec4(snow,.092*smoothstep(-.18,.63,above));
+    `);
+    shader.fragmentShader='varying vec4 cap;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+      #include <color_fragment>
+      diffuseColor.rgb=mix(diffuseColor.rgb,cap.rgb,cap.a);`);
+  };
+}
+
+export function lifts(scene,land,sky,horizon,light){
+  if(!land.lifts.length)return ()=>{};
+  const {stations,lines}=liftLayout(land);
+  const cables=new T.LineSegments(new T.BufferGeometry().setFromPoints(lines),new T.LineBasicMaterial({color:0x36424e}));
+  if(sky&&horizon)frost(cables,lines,land,sky,horizon);
+  scene.add(cables);
+  const [base,detail]=model();
+  const material=()=>new T.MeshLambertMaterial({vertexColors:true});
+  const steel=new T.InstancedMesh(base,material(),stations.length);
+  const wheels=new T.InstancedMesh(detail,fadeDetail(material(),85,146),stations.length);
+  wheels.frustumCulled=false;
+  const obj=new T.Object3D();
+  const frames=stations.map(({x,y,z,angle},i)=>{
+    obj.position.set(x,y,z);obj.rotation.y=angle;obj.updateMatrix();
+    steel.setMatrixAt(i,obj.matrix);return obj.matrix.clone();
+  });
+  receiveSun(steel,light);receiveSun(wheels,light);
+  castStructure(steel,wheels,cables);
+  scene.add(steel,wheels);
+  return (x,z)=>{
+    let count=0;
+    for(let i=0;i<stations.length;i++){
+      const p=stations[i];
+      if(Math.hypot(x-p.x,z-p.z)<164)wheels.setMatrixAt(count++,frames[i]);
+    }
+    wheels.count=count;wheels.instanceMatrix.needsUpdate=true;
+  };
+}

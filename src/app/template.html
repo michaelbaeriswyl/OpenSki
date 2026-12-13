@@ -1,0 +1,94 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="openski-digest" content="{{DIGEST}}">
+<meta name="openski-mountain" content="{{ID}}">
+<meta name="description" content="Ski, snowboard, paraglide or speed fly in {{AREA}} for free in your browser. Build your own ski area with OpenSki and open terrain data.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2058%2044%22%3E%3Ccircle%20cx%3D%2238%22%20cy%3D%2213%22%20r%3D%2212%22%20fill%3D%22%23ff7549%22%2F%3E%3Cpath%20fill%3D%22%23222b44%22%20d%3D%22M0%2040%2022%205l15%2023%205-8%2014%2020H43L22%2022%2011%2040zM17%2040l6-10%2011%2010z%22%2F%3E%3C%2Fsvg%3E">
+<title>OpenSki</title><style>/* LEAFLET */
+/* STYLE */</style></head>
+<body data-mode="loading">
+<canvas id="mountain"></canvas>
+<div id="loading" role="status"><span id="message">Loading Mountains</span></div>
+<div id="ambience">
+<button id="orbit" aria-label="Pause camera"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="on" d="M8 6v12m8-12v12"/><path class="off" d="M7 5l11 7-11 7z"/></svg></button>
+<button id="wind" aria-label="Enable wind sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="on" d="M16 9q3 3 0 6m3-9q6 6 0 12"/><path class="off" d="M16 10l5 5m0-5-5 5"/></svg></button>
+</div>
+<div id="setup">
+<section id="planner" class="card">
+<header>
+<h1><svg viewBox="0 0 58 44" aria-hidden="true"><circle cx="38" cy="13" r="12" fill="#ff7549"/><path fill="currentColor" d="M0 40 22 5l15 23 5-8 14 20H43L22 22 11 40z"/><path fill="currentColor" d="m17 40 6-10 11 10z"/></svg>OpenSki</h1>
+<p id="pitch">Ride the mountain. <button id="makeMountain" aria-haspopup="dialog" aria-controls="credits">Build your own</button></p>
+</header>
+<div class="region">
+<div><span>Area</span><strong>{{AREA}}</strong></div>
+</div>
+<div id="sports" role="group" aria-label="Choose your activity">
+<button data-sport="ski" aria-pressed="true"><svg viewBox="0 0 32 24"><path d="m5 21 9-17q1-2 3-1M13 21l9-17q1-2 3-1M9 12l3 1m5-1 3 1"/></svg>Ski</button>
+<button data-sport="board" aria-pressed="false"><svg viewBox="0 0 32 24"><path d="M5 15 21 3c5-3 10 4 5 7L11 21c-5 3-10-3-6-6ZM10 12l3 4m5-10 3 4"/></svg>Snowboard</button>
+<button data-sport="flight" aria-pressed="false"><svg viewBox="0 0 32 24"><path d="M2 11C3 0 29 0 30 11Q16 4 2 11Zm3 0 10 7h2l10-7m-11 7v4m-4-13 3 9m5-9-3 9"/></svg>Paraglide</button>
+<button data-sport="speed" aria-pressed="false" title="Boost to raise the wing. Jump on skis. Pull back to climb briefly or push forward to dive."><svg viewBox="0 0 32 24" aria-hidden="true"><path d="M3 9C6 0 24 0 27 8Q15 4 3 9Zm3-1 8 6 10-7m-10 7 3 3-3 4M6 21h17q3 0 4-2M11 18h12q3 0 4-2"/></svg>Speed Flyer</button>
+</div>
+<div id="jackets" role="radiogroup" aria-label="Jacket color"><span>Jacket</span></div>
+<div id="startLabel">
+<div><span id="runLabel">Choose your starting point</span><b id="pinName"></b></div>
+<button id="mapToggle" aria-expanded="false" aria-controls="details"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg><span>Open map</span></button>
+</div>
+<div id="timeRow"><label for="hour">Time</label><input id="hour" type="range" min="6" max="18" step="0.5" value="13" aria-label="Time of day" title="Swiss local time"><output for="hour" id="timeLabel" aria-hidden="true">13:00</output></div>
+<div id="warning" role="status"></div>
+<button id="start" class="go">Start <span aria-hidden="true">→</span></button>
+<footer><button id="creditsButton" aria-haspopup="dialog" aria-controls="credits">About OpenSki</button><small id="version">v{{VERSION}}</small></footer>
+</section>
+<section id="details" class="card" aria-label="{{NAME}} map and route options" hidden>
+<header class="routeOnly"><h2>Run map</h2><span id="position"></span></header>
+<h2 id="hint"></h2>
+<div id="map" aria-label="{{NAME}} terrain and pistes"></div>
+<div id="mapOptions">
+<div id="legend"><span>Blue</span><span>Red</span><span>Black</span><span>Lift</span></div>
+<div id="metrics"><div>Elevation<b id="elev"></b></div><div>Slope<b id="grade"></b></div><div>Bearing<b id="compass"></b></div></div>
+<label id="direction">Direction <input id="degree" type="range" min="0" max="359" aria-label="Starting direction"><button id="auto">Downhill</button></label>
+</div>
+<div class="routeOnly"><button id="newRun">Back to start</button><button id="continueRun" class="go">Resume</button></div>
+</section>
+</div>
+<div id="hud">
+<div class="bar" id="tools">
+<button id="openRoute" title="Map (M)" aria-label="Map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m2.5 5 6-2 7 2.5 6-2v15.25l-6 2-7-2.5-6 2zM8.5 3v15.25m7-12.75v15.25"/></svg></button>
+<button id="audio" aria-label="Sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="on" d="M16 9q3 3 0 6m3-9q6 6 0 12"/><path class="off" d="M16 10l5 5m0-5-5 5"/></svg><span class="sr">Sound on</span></button>
+<button id="pause" title="Pause (Esc)" aria-label="Pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path stroke-width="3.5" d="M8 6v12m8-12v12"/></svg></button>
+<button id="finish" hidden>Finish</button>
+</div>
+<div class="bar" id="readings">
+  <div><b id="speed"></b> km/h</div>
+  <div id="vertical"><span id="measure">Descent</span> <b id="down"></b></div>
+  <div class="sr"><span id="journey">Distance</span> <b id="length"></b></div>
+</div>
+<button id="miniButton" aria-label="Open run map" title="Map (M)"><canvas id="mini" width="360" height="360"></canvas></button>
+<div id="help"></div>
+<div id="touch"><button data-key="KeyA" aria-label="Left">◀</button><button data-key="KeyD" aria-label="Right">▶</button><b></b><button data-key="KeyS">Brake</button><button data-key="KeyW">Push / tuck</button><button data-key="Space">Jump</button></div>
+</div>
+<section id="result" class="card" aria-labelledby="title"><div class="brand"><svg viewBox="0 0 58 44" aria-hidden="true"><circle cx="38" cy="13" r="12" fill="#ff7549"/><path fill="currentColor" d="M0 40 22 5l15 23 5-8 14 20H43L22 22 11 40z"/><path fill="currentColor" d="m17 40 6-10 11 10z"/></svg>OpenSki</div><h2 id="title"></h2><dl id="summary"></dl>
+<button id="resume" class="go">Resume</button>
+<div class="resultActions"><button id="retry">Restart</button><button id="backToStart">Back to start</button></div></section>
+<dialog id="credits" aria-labelledby="creditsTitle">
+<form method="dialog"><h2 id="creditsTitle">About OpenSki</h2><button autofocus>Close</button></form>
+<p>OpenSki turns real maps into mountains you can ride. It’s free and open source.</p>
+<h3>{{NAME}} <span>{{CREDIT}}</span></h3>
+<p>{{DESCRIPTION}}</p>
+<p>{{SOURCE}}</p>
+{{OSM_DETAILS}}
+<div class="downloads"><a id="pisteData" download="pistes.json" href="data:application/json;base64,/* PISTES */">{{PISTE_LABEL}} (JSON)</a><a id="roadData" download="roads.json" href="data:application/json;base64,/* ROADS */">Roads (JSON)</a></div>
+<h3>What the game simulates</h3>
+<p>We simulate snow, ice and weather. We also adapt buildings, lifts and ski runs for play. Never use this map for navigation or safety decisions.</p>
+<section id="creator" tabindex="-1" aria-labelledby="creatorTitle">
+<h3 id="creatorTitle">Build your own mountain</h3>
+<p>Open the repo in your coding agent. Try the OpenSki skill.</p>
+<blockquote>Use skills/openski/SKILL.md to build La Berra in Switzerland and open it locally.</blockquote>
+<p>Swap La Berra for a Swiss ski area with mapped runs. To practise offline, try Test Ridge.</p>
+</section>
+{{PRIVACY}}
+<h3>Code and licenses</h3>
+<p id="buildId">OpenSki · Build {{BUILD}}</p>
+<p>OpenSki and Three.js use the MIT license. Leaflet uses the BSD 2-Clause license.</p>
+<details><summary>Full license notices</summary><pre>/* LICENSES */</pre></details>
+</dialog>
+<script>/* SCRIPT */</script></body></html>

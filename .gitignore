@@ -1,0 +1,31 @@
+node_modules/
+.DS_Store
+
+/.build/
+/.openski-preview-*/
+/*.mp4
+
+# Local swisstopo preparation cache
+/raw/
+__pycache__/
+/.venv/
+
+# Static hosting bundle
+/dist/
+/pages-dist/
+/web-dist/
+/.wrangler/
+
+# Local secrets and developer output
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+!.env.example
+*.log
+/playwright-report/
+/test-results/
+/kaiseregg-*.jpg
+/startscreen.png
+/turn.png
+/finish.png

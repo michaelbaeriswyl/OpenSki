@@ -1,0 +1,57 @@
+# Inside OpenSki
+
+One engine, four sports. Pick a mountain at build time. The game runs offline in your browser with Three.js.
+
+## Where to start
+
+| Responsibility | Source |
+| --- | --- |
+| Setup, pause, map and input | [template](../src/app/template.html), [styles](../src/app/style.css), [planner](../src/app/map.js), [controls](../src/app/controls.js) |
+| Activity state and transitions | [main loop](../src/app/main.js), [run](../src/physics/run.js), [flight](../src/physics/flight.js), [speed flying](../src/physics/speed.js), [landing](../src/physics/landing.js) |
+| Ground and collisions | [terrain](../src/world/terrain.js), [physics](../src/physics/physics.js), [collision](../src/physics/collision.js) |
+| Camera, world and atmosphere | [view](../src/rendering/view.js), [chase](../src/rendering/chase.js), [summit](../src/app/summit.js), [landscape](../src/rendering/landscape.js), [light](../src/rendering/daylight.js) |
+| Athlete and snow | [shared rider](../src/athletes/rider.js), [board](../src/athletes/board.js), [wing](../src/athletes/wing.js), [speed flyer](../src/athletes/speed.js), [tracks](../src/rendering/trail.js), [snow contact](../src/rendering/snow-contact.js) |
+| Data | [manifest](../mountains/schwarzsee/manifest.json), [loader](../src/world/load.js), [conversion](../tools/data/prepare.py), [verification](../tools/verify-mountains.mjs) |
+| OpenSki skill | [instructions](../skills/openski/SKILL.md), [builder](../tools/create.mjs), [Swiss map data](../tools/generator/swiss.py) |
+| Tests | [simulation tests](../tests/simulation/run.mjs), [browser tests](../tests/browser.mjs), [site checks](../tests/site.mjs) |
+
+## From map to mountain
+
+[Create a mountain](create-a-mountain.md) or pick a [pack](../mountains/README.md).
+The [validator](../tools/pack.mjs) checks its manifest and seven layers.
+The [bundler](../tools/build.mjs) points `#mountain` imports at the selected pack.
+It compresses elevation differences without changing any heights.
+
+Direct Node tests use Schwarzsee. [Test Ridge](../tests/mountain.mjs) builds a fictional mountain with Schwarzsee removed. Both use the same 6 × 6 km Swiss LV95 grid.
+
+## What ships
+
+| Command | Result |
+| --- | --- |
+| `npm run build:site` | Open `dist/index.html` offline. The game includes the map, downloads and credits. |
+| `npm run build:pages` | The same game in `pages-dist/` with security headers. |
+| `npm run build:launch` | The homepage, gameplay film and Schwarzsee in `web-dist/`. |
+
+The [game build](../tools/site.mjs) includes two map files and four notices alongside the HTML. The [website build](../tools/launch.mjs) serves the game at `play.html`. Each page has its own security policy.
+
+The game imports only `src/`, the selected mountain and installed dependencies. [Packaging tests](../tests/package.mjs) and [launch checks](../tests/launch.mjs) verify the files that ship.
+
+## Repository layout
+
+```text
+src/
+  app/          setup, map, HUD and activity transitions
+  world/        coordinates, terrain, roads, pistes and lifts
+  physics/      fixed time steps, motion and collision
+  athletes/     ski, snowboard, paraglide, speed fly and shared athlete
+  rendering/    Three.js scene, weather, camera and materials
+mountains/
+  schwarzsee/   manifest, credits, source inventory and pack inputs
+website/        homepage, film and map animation
+skills/openski/ instructions for coding agents
+tools/          conversion, validation, builds and packaging
+tests/          simulation, browser and distribution checks
+licenses/       bundled third-party license texts
+docs/           contributor and architecture guides
+.github/        issue templates, pull request guidance and CI
+```
