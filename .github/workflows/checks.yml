@@ -42,4 +42,4 @@ jobs:
       - name: Check homepage, video, OpenSki skill prompt and all four sports
         run: npm run test:launch
       - name: Play an isolated mountain without Schwarzsee files
-        run: npm run test:mountain
+        run: node tests/mountain.mjs --motion-only && node tests/creator-launch.mjs

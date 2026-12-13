@@ -69,7 +69,7 @@ try{
     page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
     page.on('request',r=>{if(/^https?:/.test(r.url()))errors.push(r.url())});
     await page.goto(pathToFileURL(join(root,'dist/index.html')).href);
-    await page.waitForSelector('#mountain.live');
+    await page.waitForSelector('#mountain.live',{timeout:90000});
     assert.equal(await page.innerText('.region strong'),pack.name);
     assert.equal(await page.inputValue('#hour'),'16.5');
     assert.equal(await page.innerText('#timeLabel'),'16:30');
@@ -83,7 +83,17 @@ try{
     assert.equal(await page.innerText('#elev'),'2,050 m');
     await pickOnMap(page,pack.starts[1]);
     assert.equal(await page.innerText('#elev'),'1,550 m');
+    // The isolated mountain has rendered and its map has accepted a click.
+    // Software rendering can take several seconds per frame in CI. Keep the
+    // simulation, inputs and HUD running at normal speed for the distance test.
+    if(process.argv.includes('--motion-only'))await page.evaluate(()=>{
+      const gl=WebGL2RenderingContext.prototype;
+      for(const name of ['drawArrays','drawElements','drawArraysInstanced','drawElementsInstanced']){
+        gl[name]=()=>{};
+      }
+    });
     for(const sport of ['ski','board','flight','speed']){
+      console.log('Testing movement on Test Ridge',sport);
       await page.click('[data-sport='+sport+']');
       await page.click('#start');
       if(sport==='speed')await page.keyboard.down('KeyW');
