@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {buildSync} from 'esbuild';
 import {chromium,webkit} from 'playwright';
+import {testHudTaps} from './hud.mjs';
 
 // Run the real controls without a GPU or a mountain. Check the input sampled
 // by physics, including cases where the browser never delivered a release.
@@ -47,6 +48,25 @@ try{
         if(type==='touchstart'&&changed.target.closest('#touch'))check(e.defaultPrevented,'native long press');
         return sample();
       }
+      // A second thumb may get no browser click. Replay the touch sequence
+      // in both engines and check that steering still belongs to the first.
+      const left=finger(1,'KeyA');
+      send('touchstart',left,left);
+      for(const id of ['pause','openRoute','miniButton','audio']){
+        const target=document.getElementById(id),r=target.getBoundingClientRect();
+        const tap={identifier:2,target,clientX:r.x+r.width/2,clientY:r.y+r.height/2};
+        let clicks=0;
+        const count=()=>clicks++;
+        target.addEventListener('click',count);
+        send('touchstart',tap,left,tap);
+        check(!clicks,'early '+id);
+        check(send('touchend',tap,left).turn===-1&&clicks===1,'second thumb on '+id);
+        send('touchstart',tap,left,tap);
+        send('touchcancel',tap,left);
+        check(clicks===1,'cancelled '+id);
+        target.removeEventListener('click',count);
+      }
+      send('touchend',left);
       // Mix taps, slides, releases and cancellations. Generate the same
       // sequence on every run so a failure can be replayed by seed and step.
       let seed=innerWidth;
@@ -172,5 +192,6 @@ try{
     const idle=await page.evaluate(()=>sample());
     assert.ok(!idle.turn&&!idle.tuck,'stuck after cancellation');
     console.log('Five-second hold, slide and cancellation passed');
+    await testHudTaps(page,send,left);
   }
 }finally{await browser.close()}

@@ -3,6 +3,7 @@
 export function touchControls(pad,inputs,playing){
   const buttons=[...pad.querySelectorAll('[data-key]')];
   const contacts=new Map();
+  const clearTaps=hudTaps(pad.closest('#hud'),playing);
   function change(id,button,time,slide=false){
     const contact=contacts.get(id);
     const old=contact.button;
@@ -91,7 +92,41 @@ export function touchControls(pad,inputs,playing){
   }
   // Called alongside inputs.reset() on pause, restart and mode changes.
   return ()=>{
+    clearTaps();
     contacts.clear();
     for(const b of buttons)b.removeAttribute('data-held');
   };
+}
+
+// A second thumb gets touch events but may never get a click. Own only
+// those taps, suppressing the browser click before dispatching our own.
+function hudTaps(hud,playing){
+  const taps=new Map();
+  hud.addEventListener('touchstart',e=>{
+    for(const t of e.changedTouches){
+      taps.delete(t.identifier);
+      if(e.touches.length<2||!playing())continue;
+      const button=t.target.closest('#tools button,#miniButton');
+      if(!button||button.disabled)continue;
+      if(e.cancelable)e.preventDefault();
+      taps.set(t.identifier,{button,x:t.clientX,y:t.clientY});
+    }
+  },{passive:false});
+  function update(e){
+    if(!taps.size)return;
+    for(const t of e.changedTouches){
+      const tap=taps.get(t.identifier);
+      if(!tap)continue;
+      const {button,x,y}=tap;
+      const inside=e.type!=='touchcancel'&&Math.hypot(t.clientX-x,t.clientY-y)<=12&&
+        button.contains(document.elementFromPoint(t.clientX,t.clientY));
+      if(inside&&e.type==='touchmove')continue;
+      taps.delete(t.identifier);
+      if(inside&&playing())button.click();
+    }
+  }
+  for(const type of ['touchmove','touchend','touchcancel']){
+    hud.addEventListener(type,update,{passive:true});
+  }
+  return ()=>taps.clear();
 }
