@@ -95,7 +95,7 @@ async function init(){
     el('journey').textContent=flight?'Flown':'Distance';
     el('measure').textContent=walking?'Walked':flight?'Clearance':'Descent';
     waiting=speed&&!s.launched;
-    const labels=walking?['Back','Walk','Finish']:flight?['Brake','Speed bar','Descend']:[speed&&s.air?'Pull up':'Brake',speed?(waiting?'Boost':s.air?'Dive':'Tuck'):board?'Pump':'Push / tuck',speed&&s.air?'Descend':'Jump'];
+    const labels=walking?['Back','Walk','Finish']:flight?['Brake','Speed bar','Descend']:[speed&&s.air?'Pull up':'Brake',speed?(waiting?'Boost':s.air?'Dive':'Tuck'):board?'Pump':'Push',speed&&s.air?'Descend':'Jump'];
     ['KeyS','KeyW','Space'].forEach((key,i)=>document.querySelector('[data-key='+key+']').textContent=labels[i]);
     const actions=[['A / D',walking?'Turn':flight?'Bank':speed?'Carve / bank':'Carve'],['W',speed?(waiting?'Boost':'Tuck / dive'):labels[1]],['S',speed?'Brake / pull up':labels[0]],
       ['Space',speed?'Jump / descend':labels[2]],['R','Restart'],['Esc','Pause']];
@@ -297,6 +297,10 @@ async function init(){
   el('setup').onclick=e=>{
     if(mode==='route'&&e.target===el('setup'))resumeRoute();
   };
+  // A long press must keep steering, even when the browser offers text selection.
+  for(const type of ['selectstart','contextmenu']){
+    el('touch').addEventListener(type,e=>e.preventDefault());
+  }
   for(const b of document.querySelectorAll('[data-key]')){
     const key=b.dataset.key;
     b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);inputs.pointer(key,e.pointerId,true,e.timeStamp)};
