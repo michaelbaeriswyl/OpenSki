@@ -27,15 +27,19 @@ npx playwright install chromium
 npm run test:site
 ```
 
-On a fresh Linux runner use `npx playwright install --with-deps chromium`. The [check workflow](.github/workflows/checks.yml) runs the commands above, checks for stale generated pages and uses Chromium software rendering to launch the packaged game offline.
+On a fresh Linux runner use `npx playwright install --with-deps chromium webkit`. The [check workflow](.github/workflows/checks.yml) runs the commands above, checks for stale generated pages and uses Chromium software rendering to launch the packaged game offline.
 
 | Change | Further checks |
 | --- | --- |
-| Menus or controls | `npm run test:kaiseregg` for desktop and touch. Try the smallest screen you support. |
+| Menus or controls | `npm run test:touch` for missed releases and two thumbs. `npm run test:kaiseregg` for a full run. |
 | Collision, physics or movement | `npm test` and a reproducible replay. |
 | Terrain, light or characters | `npm run check` and `npm run test:site`. Compare the same camera, time, route, resolution and hardware. |
 | Website | `npm run test:launch` checks the prompt, credits, video, map and four sports. |
 | Data | `npm run check:mountains`, `npm run test:mountain` and the [mountain guide](docs/create-a-mountain.md). Include the source and license. |
+
+For WebKit, run `npx playwright install webkit` and `npm run test:touch -- --webkit`.
+Check native menus on an iPhone too. Hold Push and steer for five seconds.
+Switch directions, then lift both thumbs. Steering should settle without a copy menu.
 
 ## Check Schwarzsee
 

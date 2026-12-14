@@ -32,7 +32,11 @@ jobs:
         run: npm run check:runs -- schwarzsee --defaultStart --route=named
       - name: Keep build output out of version control
         run: git diff --exit-code && test -z "$(git ls-files -- dist pages-dist web-dist .build node_modules examples)"
-      - run: npx playwright install --with-deps chromium
+      - run: npx playwright install --with-deps chromium webkit
+      - name: Check touch controls and missed releases
+        run: |
+          npm run test:touch
+          npm run test:touch -- --webkit
       - name: Open the packaged game offline
         run: npm run test:site
       - name: Verify menu transitions and steering with a simulated controller

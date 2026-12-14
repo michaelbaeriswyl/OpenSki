@@ -66,11 +66,12 @@ export function glide(land,area,s,dt,steering=s.edge,pressure=s.brake){
   const speed=s.v,edge=abs(steering),board=s.sport==='board';
   const normal=1/hypot(1,gx,gz);
   const fall=clamp(wrap(bearing-s.course),-1,1)*min(1,hypot(gx,gz)*5);
-  // Respect the chosen bearing on a descent. A stopped uphill skier needs
-  // a way to turn back toward the slope when no pole stroke is requested.
+  // Allow a full uphill push. If the rider stalls again after the power
+  // phase on a steep grade, let the usual downhill recovery finish.
   const uphill=gx*sin(s.course)-gz*cos(s.course);
-  if(speed<.03&&uphill>=-.038&&hypot(gx,gz)>.08)s.restart=true;
-  if(speed>=1||s.brake>.05||s.pole>.05)s.restart=false;
+  const stalledPush=uphill>.35&&s.stroke>.63;
+  if(speed<.03&&uphill>=-.038&&hypot(gx,gz)>.08&&(s.pole<=.05||stalledPush))s.restart=true;
+  if(speed>=1||s.brake>.05)s.restart=false;
   const assist=s.restart&&!s.pivot?fall*1.65:0;
   const push=s.thrust;
   // Loose snow costs more energy to displace as speed increases. The
