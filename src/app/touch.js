@@ -3,7 +3,7 @@
 export function touchControls(pad,inputs,playing){
   const buttons=[...pad.querySelectorAll('[data-key]')];
   const contacts=new Map();
-  function change(id,button,time){
+  function change(id,button,time,slide=false){
     const contact=contacts.get(id);
     const old=contact.button;
     if(old===button)return;
@@ -13,7 +13,7 @@ export function touchControls(pad,inputs,playing){
       if(![...contacts.values()].some(c=>c.button===old))old.removeAttribute('data-held');
     }
     if(button){
-      inputs.pointer(button.dataset.key,id,true,time);
+      inputs.pointer(button.dataset.key,id,true,time,slide);
       button.setAttribute('data-held','');
     }
   }
@@ -45,7 +45,7 @@ export function touchControls(pad,inputs,playing){
     // adjacent control wins immediately, even inside that tolerance.
     const next=contact.choices.find(b=>inside(b,0));
     if(!next&&contact.button&&inside(contact.button,12))return;
-    change(id,next??null,time);
+    change(id,next??null,time,true);
   }
   function reconcile(e){
     if(!contacts.size)return;

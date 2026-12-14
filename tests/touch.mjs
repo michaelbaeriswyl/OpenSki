@@ -130,6 +130,16 @@ try{
       const off=send('touchmove',jump,jump);
       check(!off.jump&&!off.tuck,'accidental jump');
       send('touchend',jump);
+      // Sliding back onto Space resumes descent without another jump.
+      const space=finger(4,'Space'),outside={...space,clientY:100};
+      const press=send('touchstart',space,space);
+      check(press.jump&&press.descend,'initial jump');
+      check(!send('touchmove',outside,outside).descend,'descend outside button');
+      const back=send('touchmove',space,space);
+      check(back.descend&&!back.jump,'repeated jump without lifting');
+      check(!send('touchend',space).descend,'descend after release');
+      check(send('touchstart',space,space).jump,'missed jump after lifting');
+      send('touchend',space);
       send('touchstart',push,push);
       pause();
       check(!sample().tuck&&!document.querySelector('[data-held]'),'pause reset');

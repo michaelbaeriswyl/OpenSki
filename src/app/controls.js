@@ -8,11 +8,11 @@ export function controls(){
     reset(){keys.clear();pointers.clear();events.length=0;brakeTicks=0},
     // Multiple fingers can share a button. Lost capture can follow up
     // or cancel, so release each pointer at most once.
-    pointer(key,id,down,time){
+    pointer(key,id,down,time,slide=false){
       let owners=pointers.get(key);
       if(down){
         if(!owners)pointers.set(key,owners=new Set());
-        if(!owners.size)events.push({key,down,time,touch:true});
+        if(!owners.size)events.push({key,down,time,touch:true,slide});
         owners.add(id);
       }else if(owners?.delete(id)&&!owners.size){
         events.push({key,down,time,touch:true});
@@ -24,10 +24,11 @@ export function controls(){
     sample(time,waitingForBoost=false){
       let jump=false,boost=false;
       while(events.length&&events[0].time<=time){
-        const {key,down,touch}=events.shift();
+        const {key,down,touch,slide}=events.shift();
         const source=touch?'touch:'+key:key;
         if(!down){keys.delete(source);continue}
-        if(key==='Space'&&!held('Space'))jump=true;
+        // Sliding back onto Space resumes descent. Only a new press can jump.
+        if(key==='Space'&&!slide&&!held('Space'))jump=true;
         // A quick touch can start and finish between simulation ticks.
         if(waitingForBoost&&(key==='KeyW'||key==='ArrowUp'))boost=true;
         keys.add(source);
