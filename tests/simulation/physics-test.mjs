@@ -185,6 +185,25 @@ function pushTests(){
   tick(flat,fast,120,{tuck:true});
   near(fast.pole,0);near(fast.thrust,0);assert.ok(fast.tuck>.95);
 }
+function uphillTests(){
+  for(const sport of ['ski','board']){
+    const gentle=plane(.09),rider={...begin(gentle,0,Math.PI),sport};
+    tick(gentle,rider,360,{tuck:true});
+    near(rider.heading,Math.PI);
+    assert.ok(rider.travel>1,'allow a gentle uphill push');
+    for(const slope of [6,10,15,20,25,30,35,40]){
+      const hill=plane(Math.tan(slope*rad));
+      for(const angle of [0,45,90,120,150,180,210,240,270,315]){
+        const s={...begin(hill,5,angle*rad),sport};
+        tick(hill,s,240,{brake:true});
+        near(s.v,0);
+        const from=s.travel;
+        tick(hill,s,600,{tuck:true});
+        assert.ok(s.travel-from>1,`${sport} stuck on ${slope}° facing ${angle}°`);
+      }
+    }
+  }
+}
 function recoveryTests(land){
   for(const sport of ['ski','board']){
     const rider={...start(land,{x:2378,z:2500,heading:-Math.PI/2}),sport,v:10};
@@ -212,7 +231,7 @@ function recoveryTests(land){
   }
 }
 export function checkPhysics(land){
-  pushTests();recoveryTests(land);
+  pushTests();uphillTests();recoveryTests(land);
   edgeTests();glideTests();brakeRate();flightTests();sweepTests(land);
   console.log('Momentum, grip, skid recovery, ballistic energy, landing and swept contact passed');
 }
