@@ -78,7 +78,8 @@ kbd{font:inherit;font-weight:700;margin-right:2px}
 #touch{display:none;position:absolute;bottom:36px;left:10px;right:10px;gap:5px}
 #touch b{flex:1}
 #touch button:disabled{opacity:.36}
-#touch button{min-width:44px;height:48px;padding:0 12px;user-select:none;touch-action:none}
+#touch,#touch button{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:none}
+#touch button{min-width:44px;height:48px;padding:0 12px}
 #map{cursor:crosshair;outline:none}
 .leaflet-control-zoom a{color:#193e52}.leaflet-control-zoom{margin:18px!important}
 .label{width:max-content!important;font-weight:700;font-size:14px;line-height:1.15;text-shadow:0 0 5px white,0 0 3px white,0 0 2px white;white-space:nowrap}
