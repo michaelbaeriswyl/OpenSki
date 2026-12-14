@@ -47,6 +47,44 @@ try{
         if(type==='touchstart')check(e.defaultPrevented,'native long press');
         return sample();
       }
+      // Mix taps, slides, releases and cancellations. Generate the same
+      // sequence on every run so a failure can be replayed by seed and step.
+      let seed=innerWidth;
+      const pick=n=>{
+        seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+        return Math.floor(seed*n/4294967296);
+      };
+      const groups=[['KeyA','KeyD'],['KeyS','KeyW'],['Space']];
+      const thumbs=new Map();
+      for(let step=0;step<2500;step++){
+        const id=pick(3);
+        let thumb=thumbs.get(id),type;
+        if(!thumb){
+          const keys=groups[pick(groups.length)],key=keys[pick(keys.length)];
+          thumb={keys,key,touch:finger(id,key)};
+          thumbs.set(id,thumb);
+          type='touchstart';
+        }else if(pick(2)){
+          const key=thumb.keys[pick(thumb.keys.length+1)];
+          const dest=key?finger(id,key):{clientX:100,clientY:100};
+          thumb.touch={...thumb.touch,clientX:dest.clientX,clientY:dest.clientY};
+          thumb.key=key;
+          type='touchmove';
+        }else{
+          thumbs.delete(id);
+          type=pick(4)?'touchend':'touchcancel';
+        }
+        const active=[...thumbs.values()];
+        send(type,thumb.touch,...active.map(t=>t.touch));
+        // Wait out the eight-tick minimum duration of a brake tap.
+        for(let i=0;i<8;i++)sample();
+        const state=sample(),down=key=>active.some(t=>t.key===key);
+        const turn=Number(down('KeyD'))-Number(down('KeyA'));
+        check(state.turn===turn&&state.tuck===down('KeyW')&&state.brake===down('KeyS')&&
+          state.descend===down('Space')&&!state.jump,'contact mismatch at '+innerWidth+' step '+step);
+      }
+      pause();
+      document.body.dataset.mode='ski';
       const push=finger(0,'KeyW');
       for(const direction of [-1,1]){
         const a=finger(1,direction<0?'KeyA':'KeyD');
@@ -89,7 +127,7 @@ try{
       const text=document.querySelector('p');
       check(!canceled(text,'selectstart')&&!canceled(text,'contextmenu'),'menu copy blocked');
     });
-    console.log(engine.name(),width+'×'+height,'100 missed releases, multi-touch, slides and pause passed');
+    console.log(engine.name(),width+'×'+height,'2,500 mixed inputs, 100 missed releases, multi-touch, slides and pause passed');
   }
   // Also check a browser-generated tap through the mobile event path.
   await page.evaluate(()=>document.body.dataset.mode='ski');
