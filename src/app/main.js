@@ -28,15 +28,18 @@ function error(e){
 }
 async function init(){
   const about=el('credits');
-  el('creditsButton').onclick=()=>{
+  function showAbout(build=false){
+    const creator=el('creator');
+    for(const panel of about.querySelectorAll('details'))panel.open=build&&panel===creator;
     about.showModal();
     about.scrollTop=0;
-  };
-  el('makeMountain').onclick=()=>{
-    about.showModal();
-    el('creator').focus();
-    el('creator').scrollIntoView({block:'center'});
-  };
+    if(build){
+      creator.querySelector('summary').focus();
+      creator.scrollIntoView({block:'start'});
+    }
+  }
+  el('creditsButton').onclick=()=>showAbout();
+  el('makeMountain').onclick=()=>showAbout(true);
   const land=await load(),mapImage=relief(land),fx=sound(land);
   const inputs=controls(),clock=frameClock(),budget=renderBudget(),ctx=el('mini').getContext('2d');
   const alpine=new URLSearchParams(location.search).get("look")==="alpine";

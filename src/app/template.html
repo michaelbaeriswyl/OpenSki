@@ -71,24 +71,26 @@
 <div class="resultActions"><button id="retry">Restart</button><button id="backToStart">Back to start</button></div></section>
 <dialog id="credits" aria-labelledby="creditsTitle">
 <form method="dialog"><h2 id="creditsTitle">About OpenSki</h2><button autofocus>Close</button></form>
-<p>OpenSki turns real maps into mountains you can ride. It’s free and open source.</p>
-<h3>{{NAME}} <span>{{CREDIT}}</span></h3>
+<h3>Ride your mountain.</h3>
+<p>Ski, snowboard, paraglide or speed fly. OpenSki turns real maps into an open world. It’s free and open source.</p>
+<h3>{{AREA}} <span>{{CREDIT}}</span></h3>
 <p>{{DESCRIPTION}}</p>
-<p>{{SOURCE}}</p>
 {{OSM_DETAILS}}
+<details id="mapSources"><summary>Map sources and downloads</summary>
+<p>{{SOURCE}}</p>
 <div class="downloads"><a id="pisteData" download="pistes.json" href="data:application/json;base64,/* PISTES */">{{PISTE_LABEL}} (JSON)</a><a id="roadData" download="roads.json" href="data:application/json;base64,/* ROADS */">Roads (JSON)</a></div>
-<h3>What the game simulates</h3>
-<p>We simulate snow, ice and weather. We also adapt buildings, lifts and ski runs for play. Never use this map for navigation or safety decisions.</p>
-<section id="creator" tabindex="-1" aria-labelledby="creatorTitle">
-<h3 id="creatorTitle">Build your own mountain</h3>
-<p>Open the repo in your coding agent. Try the OpenSki skill.</p>
-<blockquote>Use skills/openski/SKILL.md to build La Berra in Switzerland and open it locally.</blockquote>
-<p>Swap La Berra for a Swiss ski area with mapped runs. To practise offline, try Test Ridge.</p>
-</section>
+</details>
+<p>Snow, ice and weather are simulated. Runs, lifts and buildings can differ from real life. Never use this map for navigation or safety decisions.</p>
+<details id="creator">
+<summary>Build your own mountain</summary>
+<p>The OpenSki skill lets your coding agent build a mountain from real maps. Paste this prompt and swap La Berra for a Swiss ski area with mapped runs.</p>
+<blockquote>Clone https://github.com/michaelbaeriswyl/OpenSki if needed. Use skills/openski/SKILL.md to build La Berra in Switzerland and open it locally.</blockquote>
+<p>Already have the repo? Try Test Ridge offline.</p>
+</details>
 {{PRIVACY}}
-<h3>Code and licenses</h3>
-<p id="buildId">OpenSki · Build {{BUILD}}</p>
+<details id="licenses"><summary>Full license notices</summary>
 <p>OpenSki and Three.js use the MIT license. Leaflet uses the BSD 2-Clause license.</p>
-<details><summary>Full license notices</summary><pre>/* LICENSES */</pre></details>
+<pre>/* LICENSES */</pre></details>
+<p id="buildId">OpenSki · Build {{BUILD}}</p>
 </dialog>
 <script>/* SCRIPT */</script></body></html>

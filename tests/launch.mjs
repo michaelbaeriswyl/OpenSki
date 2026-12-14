@@ -170,7 +170,11 @@ try {
   await page.click('#how .primary');
   await page.waitForSelector('#mountain.live',{timeout:90000});
   assert.match(await page.innerText('.region strong'),/Schwarzsee/);
-  assert.equal(await page.textContent('#creator blockquote'),prompt.slice(prompt.indexOf('Use skills/')));
+  await page.click('#creditsButton');
+  assert.ok((await page.innerText('#credits')).includes(notice));
+  await page.click('#creator summary');
+  assert.equal(await page.innerText('#creator blockquote'),prompt);
+  await page.click('#credits button');
   for (const sport of ['ski','board','flight','speed']) {
     await page.click('[data-sport='+sport+']');
     assert.equal(await page.getAttribute('[data-sport='+sport+']','aria-pressed'),'true');

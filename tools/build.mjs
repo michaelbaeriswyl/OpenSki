@@ -20,7 +20,7 @@ const fields={
   ID:pack.id,NAME:escape(pack.name),CREDIT:escape(pack.credit),
   AREA:escape(pack.country?pack.name+', '+pack.country:pack.name),
   DESCRIPTION:escape(pack.description),SOURCE:escape(pack.source),
-  OSM_DETAILS:osm?'<h3>Map data</h3><p class="credit">'+link+' · <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a></p>':''
+  OSM_DETAILS:osm?'<p class="credit">'+link+' · <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a></p>':''
 };
 const elevations = {
   name: 'compact-elevations',

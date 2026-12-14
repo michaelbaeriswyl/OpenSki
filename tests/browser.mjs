@@ -20,7 +20,7 @@ try{
   await expectMode('map');await shot('start');
   assert.equal(await p.innerText('h1'),'OpenSki');
   await p.getByRole('button',{name:'Build your own',exact:true}).click();
-  assert.ok(await p.locator('#creator').evaluate(e=>document.activeElement===e));
+  assert.ok(await p.locator('#creator[open] > summary:focus').isVisible());
   assert.ok((await p.innerText('#creator')).includes('Test Ridge'));
   await p.keyboard.press('Escape');
   assert.ok(await p.isHidden('#credits'));
@@ -55,10 +55,16 @@ try{
   await checkTime('16','16:00');
   await p.getByRole('button',{name:'About OpenSki'}).click();await shot('credits');
   assert.equal(await p.locator('#credits').evaluate(e=>e.scrollTop),0);
+  assert.equal(await p.locator('#credits details[open]').count(),0);
+  const about=await p.innerText('#credits');
+  for(const text of ['Ride your mountain.', 'Ski, snowboard, paraglide or speed fly.', '©swisstopo', '© OpenStreetMap contributors', 'Never use this map for navigation or safety decisions.'])
+    assert.ok(about.includes(text),text);
+  await p.click('#mapSources summary');
+  for(const id of ['pisteData','roadData'])assert.ok(await p.isVisible('#'+id));
   for(const name of ['swissALTI3D','DHM25','swissSURFACE3D Raster','swissBUILDINGS3D','Winter sports railways','OpenStreetMap contributors']){
     assert.ok((await p.innerText('#credits')).includes(name));
   }
-  await p.click('#credits summary');
+  await p.click('#licenses summary');
   for(const text of ['©swisstopo','OpenSki contributors','three.js authors','CloudMade'])
     assert.ok((await p.innerText('#credits')).includes(text));
   await p.click('#credits button');await expectMode('map');
