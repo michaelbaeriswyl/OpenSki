@@ -44,7 +44,7 @@ try{
         const e=new Event(type,{bubbles:true,cancelable:true});
         Object.assign(e,{changedTouches:[changed],touches});
         changed.target.dispatchEvent(e);
-        if(type==='touchstart')check(e.defaultPrevented,'native long press');
+        if(type==='touchstart'&&changed.target.closest('#touch'))check(e.defaultPrevented,'native long press');
         return sample();
       }
       // Mix taps, slides, releases and cancellations. Generate the same
@@ -101,6 +101,15 @@ try{
           check(!up.turn&&up.tuck===!!other.length,'turn after release');
           if(other.length)send('touchend',push);
         }
+        // A lost release can leave an ID that the next touch reuses on snow.
+        send('touchstart',push,push);
+        check(send('touchstart',a,a,push).turn===direction,'turn with push');
+        const snow={identifier:a.identifier,target:document.querySelector('#mountain')};
+        const onSnow=send('touchstart',snow,snow,push);
+        check(!onSnow.turn&&onSnow.tuck&&!a.target.hasAttribute('data-held'),'stuck turn on snow');
+        send('touchend',snow,push);
+        send('touchend',push);
+
         send('touchstart',a,a);
         const same={...a,identifier:3};
         send('touchstart',same,a,same);

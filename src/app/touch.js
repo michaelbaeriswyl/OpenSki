@@ -50,6 +50,8 @@ export function touchControls(pad,inputs,playing){
   function reconcile(e){
     if(!contacts.size)return;
     const live=new Set(Array.from(e.touches,t=>t.identifier));
+    // A new touch can reuse a lost finger's ID, even outside the pad.
+    if(e.type==='touchstart')for(const t of e.changedTouches)live.delete(t.identifier);
     for(const id of contacts.keys())if(typeof id==='number'&&!live.has(id))release(id,e.timeStamp);
   }
   for(const type of ['touchstart','touchmove','touchend','touchcancel']){
