@@ -18,9 +18,7 @@ nav a:hover { text-decoration:underline }
 .hero { position:relative; isolation:isolate; color:white; min-height:clamp(650px,92svh,1080px); display:grid; align-content:center; padding:120px var(--pad) }
 .vista,.hero::before { position:absolute; inset:0; height:100%; object-fit:cover; object-position:65% 56%; z-index:-2 }
 .hero::before { content:""; z-index:-1; background:linear-gradient(90deg,#111c36b8,rgba(26,36,66,.46) 32%,transparent 65%),linear-gradient(#10193252,transparent 26%,transparent 74%,#101932aa) }
-.eyebrow,figcaption { font-size:13px; font-weight:700; letter-spacing:.1em; text-transform:uppercase }
-.eyebrow { display:flex; align-items:center; gap:12px }
-.eyebrow::before { content:""; width:30px; height:3px; background:#ff7549 }
+.eyebrow { font-size:16px; font-weight:600 }
 h1,h2 { font-weight:700; line-height:1; letter-spacing:-.045em; text-wrap:balance }
 h1 { font-size:clamp(76px,8.1vw,154px); margin:22px 0 26px; line-height:.9 }
 h2 { font-size:clamp(36px,4vw,76px) }
