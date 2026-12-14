@@ -5,12 +5,13 @@ export function controllerMenu(mode,press,planner){
   const accept=press.has(0),cancel=press.has(1),menu=press.has(9);
   const dx=Number(press.has(15))-Number(press.has(14));
   const dy=Number(press.has(13))-Number(press.has(12));
-  if(el('credits').open){
-    if(accept||cancel||menu)el('credits').close();
-    return;
-  }
   let rows,initial;
-  if(mode==='map'){
+  const about=el('credits');
+  if(about.open){
+    if(cancel||menu)return about.close();
+    if(dx)return about.scrollBy(0,dx*about.clientHeight*.65);
+    rows=[...about.querySelectorAll('button,summary,details[open] a')];
+  }else if(mode==='map'){
     if(menu)return click('start');
     if(press.has(2)||accept&&el('details').hidden&&document.activeElement===el('mapToggle')){
       click('mapToggle');
@@ -40,7 +41,11 @@ export function controllerMenu(mode,press,planner){
   const step=dy||(mode==='map'?0:dx);
   if(step)return rows[(rows.indexOf(current)+step+rows.length)%rows.length].focus();
   current.focus();
-  if(accept)return current.click();
+  if(accept){
+    current.click();
+    if(about.open&&current.matches('summary'))current.scrollIntoView({block:'start'});
+    return;
+  }
   if(!dx)return;
   if(current===el('hour')){
     current.stepUp(dx);

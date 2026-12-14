@@ -178,7 +178,8 @@ body[data-mode=map] #setup{
 #makeMountain{background:none;padding:0;border:0;border-radius:3px;font:inherit;font-weight:600;color:#a0371b;text-underline-offset:3px;white-space:nowrap;text-decoration:underline}
 #makeMountain:hover{color:#70260f}
 #creator{background:#f3eee9;border-radius:14px;margin:18px 0 0;padding:14px 16px}
-#credits #creator h3{margin-top:0}
+#credits #creator summary{margin:0;font-size:16px;color:inherit}
+#credits #buildId{margin:16px 0 0;font-size:12px;color:#615b68}
 #creator blockquote{color:#242e49;font-size:15px;line-height:1.4;font-weight:600;margin:12px 0;padding-left:12px;border-left:3px solid #cc4423;user-select:text}
 #credits #creator p:last-child{margin-bottom:0}
 #pitch{text-wrap:balance;color:#505567;font-size:15px;line-height:1.45;letter-spacing:-.1px;margin:14px 0 21px}
@@ -374,7 +375,7 @@ header.routeOnly{margin:0 0 14px}
   body[data-mode=route] #details #legend{margin:6px 0;gap:8px}
 }
 
-body[data-controller] :is(#planner,#result,#details) :focus{outline:3px solid #ff773d;outline-offset:3px}
+body[data-controller] :is(#planner,#result,#details,#credits) :focus{outline:3px solid #ff773d;outline-offset:3px}
 body[data-controller][data-mode=map].mapping #map::after{
   content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:750;
   width:10px;height:10px;border:2px solid white;box-shadow:0 0 0 2px #192d4b;

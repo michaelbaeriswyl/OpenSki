@@ -77,7 +77,7 @@
     }
   ],
   "credit": "©swisstopo",
-  "description": "From the lakeshore to the summit of Kaiseregg, you can explore a 6 × 6 km stretch of the Swiss Prealps in the canton of Fribourg.",
+  "description": "Start high on Kaiseregg and follow the slopes down to the lake. Explore 6 × 6 km of the Swiss Prealps.",
   "source": "swissALTI3D and swissTLM3D supply the terrain and lake outline. DHM25 fills in the distant ridgelines. swissSURFACE3D Raster gives tree cover and heights. swissBUILDINGS3D supplies building outlines and roofs. Winter sports railways supply lift alignments. We use OpenStreetMap to place roads and pistes and check the lake outline.",
   "layers": {
     "height": {

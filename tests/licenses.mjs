@@ -11,7 +11,7 @@ assert.deepEqual(Buffer.from(roads[1],'base64'),readFileSync('mountains/schwarzs
 assert.ok(encoded);
 assert.deepEqual(Buffer.from(encoded[1],'base64'),readFileSync('mountains/schwarzsee/pistes.json'));
 for(const item of ['© OpenStreetMap contributors','https://www.openstreetmap.org/copyright','https://opendatacommons.org/licenses/odbl/1-0/'])assert.ok(html.includes(item));
-const credits=html.match(/<dialog id="credits"[^>]*>([\s\S]*?)<\/dialog>/)[1].split('<details>')[0];
+const credits=html.match(/<dialog id="credits"[^>]*>([\s\S]*?)<\/dialog>/)[1].split(/<details\b/)[0];
 assert.match(credits,/©swisstopo/);
 assert.match(credits,/© OpenStreetMap contributors/);
 for(const url of ['https://www.openstreetmap.org/copyright','https://opendatacommons.org/licenses/odbl/1-0/'])
