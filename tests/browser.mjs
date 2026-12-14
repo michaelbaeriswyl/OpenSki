@@ -227,7 +227,7 @@ try{
     await shot(sport+'-start');
     await expectMode('ski');
     assert.equal(await p.innerText('[data-key=Space]'),sport==='flight'?'Descend':'Jump');
-    const drive={board:'Pump',flight:'Speed bar',speed:'Boost',ski:'Push / tuck'}[sport];
+    const drive={board:'Pump',flight:'Speed bar',speed:'Boost',ski:'Push'}[sport];
     assert.equal(await p.textContent('[data-key=KeyW]'),drive);
     assert.equal(await p.textContent('#help span:nth-child(2)'),'W '+drive);
     if(sport==='flight'){
@@ -281,6 +281,31 @@ try{
   await p.tap('#start');
   assert.equal(await p.inputValue('#hour'),'12');
   await expectMode('ski');
+  // Hold beyond the long-press threshold, release, then steer the other way.
+  const touch=await p.context().newCDPSession(p);
+  for(const key of ['KeyA','KeyD']){
+    const control=p.locator('#touch [data-key='+key+']');
+    const {x,y,width,height}=await control.boundingBox();
+    const before=await p.locator('#miniButton').evaluate(b=>parseInt(b.ariaDescription.split(' ')[1]));
+    await control.evaluate(button=>button.addEventListener('pointerdown',event=>{
+      button.dataset.testPointer=event.pointerId;
+    },{once:true}));
+    await touch.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:x+width/2,y:y+height/2}]});
+    await p.waitForTimeout(850);
+    assert.ok(await control.evaluate(button=>{
+      const style=getComputedStyle(button);
+      return style.userSelect==='none'&&style.touchAction==='none'&&window.getSelection().isCollapsed&&
+        ['selectstart','contextmenu'].every(type=>!button.dispatchEvent(new Event(type,{bubbles:true,cancelable:true})));
+    }));
+    await p.waitForFunction(({before,direction})=>{
+      const now=parseInt(document.querySelector('#miniButton').ariaDescription.split(' ')[1]);
+      return direction*((now-before+540)%360-180)>2;
+    },{before,direction:key==='KeyA'?-1:1},{timeout:3000});
+    assert.ok(await control.evaluate(button=>button.hasPointerCapture(Number(button.dataset.testPointer))));
+    await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    assert.ok(await control.evaluate(button=>!button.hasPointerCapture(Number(button.dataset.testPointer))));
+  }
+  await touch.detach();
   await p.tap('#pause');await shot('mobile-pause');
   await checkPause();
   assert.ok(await p.locator('#result').evaluate(el=>el.scrollWidth===el.clientWidth));

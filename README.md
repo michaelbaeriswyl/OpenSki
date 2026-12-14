@@ -1,15 +1,33 @@
 # OpenSki
 
-**Ride your mountain.**
+**Your mountains. Endless runs.**
 
-Ski, snowboard, paraglide or speed fly above Schwarzsee, Switzerland.
-OpenSki is an open-source game engine for mountain sports. It turns real maps into an open world. Play free in your browser or build your favourite mountain.
+OpenSki turns real maps into an open world. Ski, snowboard, paraglide or speed fly. Play free in your browser.
 
-[Play online](https://www.openski.dev/) · [Play locally](#build-from-source) · [OpenSki skill](#build-your-own-mountain) · [Contribute](CONTRIBUTING.md)
+**[Play now](https://www.openski.dev/play)** · **[Build your own mountain](#build-your-own-mountain)**
 
-![Skier above Schwarzsee at sunset](src/app/assets/sunset.jpg)
+![A skier above Schwarzsee at sunset](src/app/assets/sunset.jpg)
 
-*In-game view · ©swisstopo · [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)*
+*Schwarzsee, Switzerland · In-game view · ©swisstopo · [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)*
+
+## From map to mountain
+
+OpenSki is an open-source game engine. It lifts peaks from elevation data, fills lakes and plants trees. Then it puts lifts and ski runs on the slopes. Pick a starting point and go.
+
+[See how it works](https://www.openski.dev/#how) · [Play locally](#build-from-source) · [Contribute](CONTRIBUTING.md)
+
+## Build your own mountain
+
+The [OpenSki skill](skills/openski/SKILL.md) lets your coding agent build a mountain from real maps. Paste this prompt and swap La Berra for your favourite Swiss ski area.
+
+> Clone https://github.com/michaelbaeriswyl/OpenSki if needed. Use skills/openski/SKILL.md to build La Berra in Switzerland and open it locally.
+
+The skill builds a 6 × 6 km area and checks all four sports.
+It needs mapped runs and complete elevation data. Large resorts may span several areas.
+
+- [Build a Swiss mountain](docs/openski-skill.md) or [bring your own data](docs/create-a-mountain.md).
+- After [setup](#build-from-source), try an offline build with `npm run create:mountain -- --fixture` with Python 3.10+. Test Ridge is fictional.
+- Outside Switzerland, the skill can research local data and explain what the engine still needs.
 
 ## Build from source
 
@@ -21,19 +39,6 @@ npm run build:site
 ```
 
 Open `dist/index.html` in a browser with WebGL 2. The game works offline.
-
-## Build your own mountain
-
-Paste this into your coding agent. Swap La Berra for your favourite Swiss ski area.
-
-> Clone https://github.com/michaelbaeriswyl/OpenSki if needed. Use skills/openski/SKILL.md to build La Berra in Switzerland and open it locally.
-
-The [OpenSki skill](skills/openski/SKILL.md) builds a 6 × 6 km area and checks all four sports.
-It needs mapped runs and complete elevation data. Large resorts may span several areas.
-
-- [Build a Swiss mountain](docs/openski-skill.md) or [bring your own data](docs/create-a-mountain.md).
-- To try it offline, run `npm run create:mountain -- --fixture` with Python 3.10+. Test Ridge is fictional.
-- Outside Switzerland, the skill can research local data and explain what the engine still needs.
 
 ## Play
 
