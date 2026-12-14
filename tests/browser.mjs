@@ -16,6 +16,12 @@ try{
   p.setDefaultTimeout(15000);
   const expectMode=async mode=>await p.waitForSelector('body[data-mode='+mode+']',{state:'attached'});
   const shot=async n=>{if(process.env.SCREENSHOTS)await p.screenshot({path:'kaiseregg-'+n+'.jpg',quality:92})};
+  // Simulate a missing release before any game listener sees it.
+  await p.addInitScript(()=>{
+    for(const type of ['pointerup','lostpointercapture','pointercancel','touchend','touchcancel']){
+      window.addEventListener(type,e=>{if(window.dropRelease)e.stopImmediatePropagation()},true);
+    }
+  });
   await p.goto(pathToFileURL('.build/openski.html').href+(process.argv.includes('--alpine')?'?look=alpine':''));
   await expectMode('map');await shot('start');
   assert.equal(await p.innerText('h1'),'OpenSki');
@@ -302,7 +308,10 @@ try{
       return direction*((now-before+540)%360-180)>2;
     },{before,direction:key==='KeyA'?-1:1},{timeout:3000});
     assert.ok(await control.evaluate(button=>button.hasPointerCapture(Number(button.dataset.testPointer))));
+    if(key==='KeyA')await p.evaluate(()=>{window.dropRelease=true});
     await touch.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    await p.evaluate(()=>{window.dropRelease=false});
+    assert.equal(await p.locator('#touch [data-held]').count(),key==='KeyA'?1:0);
     assert.ok(await control.evaluate(button=>!button.hasPointerCapture(Number(button.dataset.testPointer))));
   }
   await touch.detach();

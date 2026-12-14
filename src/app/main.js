@@ -6,6 +6,7 @@ import {stepLanding} from '../physics/landing.js';
 import {gamepad} from './gamepad.js';
 import {controllerMenu} from './controller-menu.js';
 import {controls,frameClock} from './controls.js';
+import {touchControls} from './touch.js';
 import {jackets} from '../athletes/outfit.js';
 import {load} from '../world/load.js';
 import {relief,miniPistes,compass,planner,el} from './map.js';
@@ -44,6 +45,7 @@ async function init(){
   const inputs=controls(),clock=frameClock(),budget=renderBudget(),ctx=el('mini').getContext('2d');
   const alpine=new URLSearchParams(location.search).get("look")==="alpine";
   let sport,mode,drop,area,draw,s,points=[];
+  const resetTouch=touchControls(el('touch'),inputs,()=>mode==='ski');
   const poll=gamepad();
   let usingPad=false,padJump=false,padDescend=false;
   let lastPad,waitForRelease={};
@@ -55,7 +57,7 @@ async function init(){
   function set(next){
     resetPad();
     mode=document.body.dataset.mode=next;
-    inputs.reset();fx.update({lean:0},false);
+    resetTouch();inputs.reset();fx.update({lean:0},false);
     clock.reset(performance.now());
   }
   const hour=el('hour');
@@ -269,7 +271,7 @@ async function init(){
         // Only stepLanding decides which outcomes permit a walk.
         if(walk||s.end)stepLanding(land,area,s,1/120,input);
         if(!walk&&s.walk)points.push([s.x,s.z]);
-        if(!ready&&s.walk?.anchor){inputs.reset();resetPad()}
+        if(!ready&&s.walk?.anchor){resetTouch();inputs.reset();resetPad()}
       }else if(sport==='speed')stepSpeed(land,area,s,input,1/120);
       else stepRun(land,area,s,input,1/120);
       return !s.end;
@@ -300,15 +302,6 @@ async function init(){
   el('setup').onclick=e=>{
     if(mode==='route'&&e.target===el('setup'))resumeRoute();
   };
-  // A long press must keep steering, even when the browser offers text selection.
-  for(const type of ['selectstart','contextmenu']){
-    el('touch').addEventListener(type,e=>e.preventDefault());
-  }
-  for(const b of document.querySelectorAll('[data-key]')){
-    const key=b.dataset.key;
-    b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);inputs.pointer(key,e.pointerId,true,e.timeStamp)};
-    b.onpointerup=b.onpointercancel=b.onlostpointercapture=e=>inputs.pointer(key,e.pointerId,false,e.timeStamp);
-  }
   window.addEventListener('keydown',e=>{
     if(mode==='map'||mode==='loading'||e.metaKey||e.ctrlKey||e.altKey)return;
     const k=e.code;
@@ -332,7 +325,10 @@ async function init(){
     else if(mode==='end'&&k==='Escape')back();
   });
   window.addEventListener('keyup',e=>{if(mode==='ski')inputs.change(e.code,false,e.timeStamp)});
-  window.addEventListener('blur',()=>{if(mode==='ski')stop()});
+  const interrupt=()=>{if(mode==='ski')stop()};
+  window.addEventListener('blur',interrupt);
+  window.addEventListener('pagehide',interrupt);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)interrupt()});
   // During play the next animation frame resizes with the interpolated
   // pose. Drawing the raw state here can rewind the trail on that frame.
   window.addEventListener('resize',()=>{if(draw&&mode!=='map'&&mode!=='ski')draw(s)});

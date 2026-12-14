@@ -30,6 +30,7 @@
     "test:launch": "npm run build:launch && node tests/launch.mjs",
     "build:pages": "node tools/build-site.mjs --pages",
     "test:pages": "npm run build:pages && node tests/site.mjs --pages",
+    "test:touch": "node tests/touch.mjs",
     "test:site": "node tests/site.mjs",
     "build:site": "node tools/build-site.mjs",
     "test:licenses": "node tests/licenses.mjs",
