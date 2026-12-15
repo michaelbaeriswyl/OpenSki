@@ -61,7 +61,7 @@ function plantTurn(land,s,turn,jump,dt){
   s.pivot=phase>=(release??1)+.22?null:{...p,age,release,weight,load,lastLoad:p.load??0};
 }
 
-export function glide(land,area,s,dt,steering=s.edge,pressure=s.brake){
+export function glide(land,area,s,dt,steering=s.edge,pressure=s.brake,driveHeld=false){
   const {gx,gz,bearing}=land.slope(s.x,s.z,2.5);
   const speed=s.v,edge=abs(steering),board=s.sport==='board';
   const normal=1/hypot(1,gx,gz);
@@ -70,8 +70,11 @@ export function glide(land,area,s,dt,steering=s.edge,pressure=s.brake){
   // phase on a steep grade, let the usual downhill recovery finish.
   const uphill=gx*sin(s.course)-gz*cos(s.course);
   const stalledPush=uphill>.35&&s.stroke>.63;
-  if(speed<.03&&uphill>=-.038&&hypot(gx,gz)>.08&&(s.pole<=.05||stalledPush))s.restart=true;
-  if(speed>=1||s.brake>.05)s.restart=false;
+  // Skiers can pivot with their poles. Help them turn downhill only
+  // while pushing. Other riders have no stationary pole turn.
+  const canAssist=driveHeld||board||s.sport==='speed';
+  if(!canAssist||speed>=1||s.brake>.05)s.restart=false;
+  else if(speed<.03&&uphill>=-.038&&hypot(gx,gz)>.08&&(s.pole<=.05||stalledPush))s.restart=true;
   const assist=s.restart&&!s.pivot?fall*1.65:0;
   const push=s.thrust;
   // Loose snow costs more energy to displace as speed increases. The
@@ -350,7 +353,7 @@ export function advance(land,area,s,input,dt){
   if(s.air||jump||released){
     s.pivot=null;
     fly(land,area,s,dt);
-  }else glide(land,area,s,dt,(edge+s.edge)/2,averageBrake);
+  }else glide(land,area,s,dt,(edge+s.edge)/2,averageBrake,drive);
   // Normalize lateral sliding speed for camera-adjacent effects and sound.
   s.skid=s.air?0:min(1,abs(sin(s.slip))*s.v/5);
   s.compress=min(1,s.landing+.45*abs(s.edge)+.4*s.brake);

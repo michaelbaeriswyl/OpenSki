@@ -22,8 +22,7 @@ export function checkPush(){
       const phase=s.stroke;
       tick(s,mode==='hold'||(mode==='press'&&at!==undefined));
       assert.ok(!s.end);
-      if(mode==='coast'&&s.v===0)break; // uphill restart assist can turn after stopping
-      if(mode!=='coast')assert.equal(s.x,3000);
+      assert.equal(s.x,3000);
       if(at===undefined){assert.equal(s.thrust,0);continue}
       if(s.thrust>1&&first===undefined)first=i;
       if(phase>s.stroke&&s.pole>.6)cycles++;

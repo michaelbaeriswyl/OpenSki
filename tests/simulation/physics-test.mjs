@@ -47,8 +47,17 @@ function edgeTests(){
   tick(easy,restart,180,{turn:1,brake:true});
   tick(easy,restart,480,{brake:true});
   near(restart.v,0);
+  const {heading,travel}=restart;
+  assert.ok(Math.cos(heading)<0,'braking turn must stop pointing uphill');
   tick(easy,restart,720);
-  assert.ok(restart.v>6,'stalled after brake release');
+  near(restart.heading,heading);near(restart.travel,travel);
+  tick(easy,restart,180,{turn:-1});
+  tick(easy,restart,720);
+  assert.ok(restart.v>6,'stalled after turning back downhill');
+  const downhill=begin(easy,0);
+  tick(easy,downhill,120,{brake:true});
+  tick(easy,downhill,720);
+  assert.ok(downhill.v>6,'stalled after brake release facing downhill');
   const uphill=begin(hill,0,Math.PI);
   tick(hill,uphill,600,{turn:1});
   assert.ok(uphill.travel>1,'uphill drop got stuck');
@@ -186,6 +195,20 @@ function pushTests(){
   near(fast.pole,0);near(fast.thrust,0);assert.ok(fast.tuck>.95);
 }
 function uphillTests(){
+  const steep=plane(.75);
+  for(const angle of [90,135,180,225,270])for(const v of [0,.02]){
+    const skier={...begin(steep,v,angle*rad),sport:'ski'};
+    tick(steep,skier,600);
+    near(skier.heading,angle*rad);near(skier.course,angle*rad);
+    near(skier.v,0);near(skier.travel,0,.001);
+  }
+  // Releasing forward during a stalled push must also cancel the assist.
+  const interrupted=begin(steep,0,Math.PI);
+  tick(steep,interrupted,135,{tuck:true});
+  const {heading}=interrupted;
+  assert.ok(heading<Math.PI&&heading>Math.PI/2);
+  tick(steep,interrupted,600);
+  near(interrupted.heading,heading);near(interrupted.v,0);
   for(const sport of ['ski','board']){
     const gentle=plane(.09),rider={...begin(gentle,0,Math.PI),sport};
     tick(gentle,rider,360,{tuck:true});
