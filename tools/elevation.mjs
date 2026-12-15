@@ -26,7 +26,7 @@ export function compactGrid(source, side, absolute) {
       bytes[end++] = delta >> 8;
     }
   }
-  const encoded = gzipSync(bytes.subarray(0, end), {strategy: constants.Z_RLE});
+  const encoded = gzipSync(bytes.subarray(0, end), {strategy: constants.Z_RLE, memLevel: 9});
   // Raw gzip starts with 0x1f. Prefix the compact stream with version 1.
   return encoded.length + 1 < source.length ? Buffer.concat([Buffer.from([1]), encoded]) : source;
 }

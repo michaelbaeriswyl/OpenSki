@@ -13,8 +13,9 @@ for (const name of ['layer-1.webp', 'layer-2.webp', 'layer-3.webp', 'rise.webp',
   ...icons, 'icons.txt',
   'ski.jpg', 'flight.jpg', 'speed.jpg', 'board.jpg', 'schwarzsee.mp4'])
   files.set('media/' + name, 'website/media/' + name);
-for (const name of ['summit.jpg', 'sunset.jpg'])
-  files.set('media/' + name, 'src/app/assets/' + name);
+files.set('media/sunset.jpg', 'src/app/assets/sunset.jpg');
+for (const name of ['summit.jpg','height.bin','horizon.bin','water.bin','trees.bin'])
+  files.set('media/' + name, 'pages-dist/media/' + name);
 for (const name of ['roads.json', 'pistes.json', 'NOTICES.md', 'LICENSE', 'LEAFLET-LICENSE.txt', 'THREE-LICENSE.txt'])
   files.set(name, 'pages-dist/' + name);
 files.set('play.html', 'pages-dist/index.html');
@@ -24,7 +25,7 @@ const regular = path => {
   const info = lstatSync(path);
   if (!info.isFile() || info.nlink !== 1) throw Error('Expected a regular file at ' + path);
 };
-for (const dir of ['website', 'website/media', 'src', 'src/app', 'src/app/assets', 'pages-dist'])
+for (const dir of ['website', 'website/media', 'src', 'src/app', 'src/app/assets', 'pages-dist', 'pages-dist/media'])
   if (!lstatSync(dir).isDirectory()) throw Error('Unexpected source directory ' + dir);
 for (const file of [...files.values(), 'pages-dist/_headers', 'src/app/count.js']) regular(file);
 if (!readFileSync('pages-dist/index.html','utf8').includes('<meta name="openski-mountain" content="schwarzsee">'))

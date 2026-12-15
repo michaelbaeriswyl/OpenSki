@@ -8,7 +8,7 @@ import {controllerMenu} from './controller-menu.js';
 import {controls,frameClock} from './controls.js';
 import {touchControls} from './touch.js';
 import {jackets} from '../athletes/outfit.js';
-import {load} from '../world/load.js';
+import {load,LayerError} from '../world/load.js';
 import {relief,miniPistes,compass,planner,el} from './map.js';
 import {view} from '../rendering/view.js';
 import {startSpeed,stepSpeed} from '../physics/speed.js';
@@ -24,10 +24,22 @@ function timeLabel(hour){
 function error(e){
   document.body.dataset.mode='loading';
   el('loading').classList.add('failed');
-  el('message').textContent='Could not load the mountain. Use a recent browser with WebGL 2 enabled.';
+  if(e instanceof LayerError){
+    const original=el('message').textContent;
+    el('message').textContent='Could not download the mountain. Check your connection.';
+    const retry=document.createElement('button');
+    retry.textContent='Retry';
+    retry.onclick=()=>{
+      retry.remove();
+      el('loading').classList.remove('failed');
+      el('message').textContent=original;
+      init('reload').catch(error);
+    };
+    el('loading').append(retry);
+  }else el('message').textContent='Could not load the mountain. Use a recent browser with WebGL 2 enabled.';
   console.error(e);
 }
-async function init(){
+async function init(cache){
   const about=el('credits');
   function showAbout(build=false){
     const creator=el('creator');
@@ -41,7 +53,7 @@ async function init(){
   }
   el('creditsButton').onclick=()=>showAbout();
   el('makeMountain').onclick=()=>showAbout(true);
-  const land=await load(),mapImage=relief(land),fx=sound(land);
+  const land=await load(cache),mapImage=relief(land),fx=sound(land);
   const inputs=controls(),clock=frameClock(),budget=renderBudget(),ctx=el('mini').getContext('2d');
   const alpine=new URLSearchParams(location.search).get("look")==="alpine";
   let sport,mode,drop,area,draw,s,points=[];
