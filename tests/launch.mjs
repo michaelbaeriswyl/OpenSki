@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { createHash } from 'node:crypto';
 import { chromium } from 'playwright';
 import { checkCounts } from './counts-browser.mjs';
 
@@ -11,10 +12,22 @@ const icons = [...readFileSync('website/index.html','utf8').matchAll(/<img src="
 assert.equal(new Set(icons).size, 4);
 const expected = ['index.html','about.html','play.html','site.css','site.js','_headers','LICENSE','NOTICES.md',
   'LEAFLET-LICENSE.txt','THREE-LICENSE.txt','pistes.json','roads.json','media',
-  ...['summit.jpg','sunset.jpg','board.jpg','ski.jpg','flight.jpg','speed.jpg','layer-1.webp', 'layer-2.webp', 'layer-3.webp', 'rise.webp', 'routes.js',
+  ...['height.bin','horizon.bin','trees.bin','water.bin','summit.jpg','sunset.jpg','board.jpg','ski.jpg','flight.jpg','speed.jpg','layer-1.webp', 'layer-2.webp', 'layer-3.webp', 'rise.webp', 'routes.js',
   ...icons, 'icons.txt','schwarzsee.mp4'].map(name=>'media/'+name)];
 assert.deepEqual(readdirSync(dir,{recursive:true}).sort(), expected.sort());
 assert.ok(readFileSync(dir+'play.html').equals(readFileSync('pages-dist/index.html')));
+const game = readFileSync(dir+'play.html','utf8');
+let total = Buffer.byteLength(game) + readFileSync(dir+'media/summit.jpg').length;
+for (const layer of ['height','horizon','trees','water']) {
+  const bytes = readFileSync(dir+'media/'+layer+'.bin');
+  const hash = createHash('sha256').update(bytes).digest();
+  const url = 'media/'+layer+'.bin?v='+hash.toString('hex').slice(0,16);
+  // A fetch preload and a pinned fetch can download the same file twice in WebKit.
+  assert.equal(game.split(url).length, 2, 'Each terrain URL should appear once');
+  assert.ok(game.includes('sha256-'+hash.toString('base64')));
+  total += bytes.length;
+}
+assert.ok(total < 8_000_000, 'Check total startup bytes including terrain and summit');
 const rules = {};
 let headers;
 for (const line of readFileSync(dir+'_headers','utf8').trimEnd().split('\n')) {

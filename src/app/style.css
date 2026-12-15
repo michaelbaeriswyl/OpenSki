@@ -161,6 +161,7 @@ body[data-mode=loading] #loading{
   background:var(--glass);border:1px solid var(--glass-line);border-radius:24px;color:white;
   padding:11px 18px;font-size:14px;font-weight:600;line-height:1.4;
 }
+#loading button{min-height:44px;padding:0 16px;border-radius:14px;background:white;color:#222b44;font-weight:700}
 #loading:not(.failed)::before{
   content:"";width:13px;height:13px;border:2px solid #ffffff56;border-top-color:#ff854e;border-radius:50%;
 }

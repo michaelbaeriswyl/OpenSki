@@ -2,7 +2,7 @@ import {resolve} from 'node:path';
 import {readPack,usesOSM} from './pack.mjs';
 import {createHash} from 'node:crypto';
 import {notices} from './notices.mjs';
-import {compactGrid} from './elevation.mjs';
+import {mountainLayers} from './layers.mjs';
 import {build} from 'esbuild';
 import {readFileSync,writeFileSync,mkdirSync,lstatSync} from 'node:fs';
 const read=file=>readFileSync(file,'utf8');
@@ -22,14 +22,15 @@ const fields={
   DESCRIPTION:escape(pack.description),SOURCE:escape(pack.source),
   OSM_DETAILS:osm?'<p class="credit">'+link+' · <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a></p>':''
 };
+const layers=mountainLayers(pack);
 const elevations = {
-  name: 'compact-elevations',
+  name: 'mountain-layers',
   setup(builder) {
-    builder.onLoad({filter: /[\\/](height|horizon)\.gz$/}, ({path}) => {
-      const absolute = path === resolve(pack.layers.horizon.path);
-      const layer = absolute ? pack.layers.horizon : pack.layers.height;
-      if (path !== resolve(layer.path)) return;
-      return {contents: compactGrid(readFileSync(path), layer.side, absolute), loader: 'binary'};
+    builder.onLoad({filter: /[\\/](height|horizon|water|trees)\.gz$/}, ({path}) => {
+      const layer=layers.find(layer=>path===resolve(layer.path));
+      if (!layer) return;
+      if (!counts) return {contents:layer.bytes,loader:'binary'};
+      return {contents:JSON.stringify(layer.request),loader:'json'};
     });
   }
 };
@@ -49,8 +50,8 @@ Object.assign(fields,{
   ROADS:readFileSync(pack.layers.roads.path).toString('base64'),
   PISTE_LABEL:JSON.parse(read(pack.layers.pistes.path)).shoreline?'Pistes and shoreline':'Pistes',
   PISTES:readFileSync(pack.layers.pistes.path).toString('base64'),
-  STYLE:read('src/app/style.css').replace('/* SUMMIT */',()=>
-    pack.id==='schwarzsee'?readFileSync('src/app/assets/summit.jpg').toString('base64'):''),
+  STYLE:read('src/app/style.css').replace('data:image/jpeg;base64,/* SUMMIT */',()=>
+    counts?'media/summit.jpg':pack.id==='schwarzsee'?'data:image/jpeg;base64,'+readFileSync('src/app/assets/summit.jpg').toString('base64'):'data:image/jpeg;base64,'),
   SCRIPT:outputFiles[0].text.replace(/<\/script/gi,'<\\/script')
 });
 const template=read('src/app/template.html');
@@ -68,6 +69,6 @@ if(!lstatSync('.build').isDirectory()||(prior&&(!prior.isFile()||prior.nlink!==1
 // Keep the script pin on static hosts that do not apply a headers file.
 const script=html.match(/<script>([\s\S]*?)<\/script>/i)[1].replace(/\r\n?/g,'\n');
 const hash=createHash('sha256').update(script).digest('base64');
-const policy="default-src 'none'; script-src 'sha256-"+hash+"'; style-src 'unsafe-inline'; img-src data: blob:; "+(counts?"connect-src 'self'; ":"")+"base-uri 'none'; form-action 'none'";
+const policy="default-src 'none'; script-src 'sha256-"+hash+"'; style-src 'unsafe-inline'; img-src data: blob:"+(counts?" 'self'":"")+"; "+(counts?"connect-src 'self'; ":"")+"base-uri 'none'; form-action 'none'";
 writeFileSync(path,html
   .replace('<title>',()=>'<meta http-equiv="Content-Security-Policy" content="'+policy+'">\n<title>'));

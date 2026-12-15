@@ -34,6 +34,8 @@ Direct Node tests use Schwarzsee. [Test Ridge](../tests/mountain.mjs) builds a f
 
 The [game build](../tools/site.mjs) includes two map files and four notices alongside the HTML. The [website build](../tools/launch.mjs) serves the game at `play.html`. Each page has its own security policy.
 
+Hosted Schwarzsee loads four [terrain layers](../tools/layers.mjs) in parallel. The browser checks each file against its SHA-256 hash and can reuse it after a game update. The offline build embeds the same bytes.
+
 The game imports only `src/`, the selected mountain and installed dependencies. [Packaging tests](../tests/package.mjs) and [launch checks](../tests/launch.mjs) verify the files that ship.
 
 ## Repository layout

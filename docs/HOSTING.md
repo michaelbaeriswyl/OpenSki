@@ -9,7 +9,7 @@ npm run test:launch
 npx wrangler@4.173.1 dev --local --ip 127.0.0.1 --port 8784
 ```
 
-Open the local address Wrangler prints. You can also open `web-dist/index.html` offline. External links need internet access.
+Open the local address Wrangler prints. The game at `/play` loads its terrain from the server. To ride offline, run `npm run build` and open `dist/index.html`.
 
 The [Worker](../wrangler.jsonc) serves files from `web-dist/` and handles `/_counts`. It has no public route. Preview URLs and workers.dev are disabled. Keep the source, test reports and raw inputs outside this folder.
 
@@ -29,4 +29,6 @@ To see active days and totals, load that secret into your local environment and 
 
 ## Time the first run
 
-With the preview running, open another terminal and run `node tests/web-startup.mjs`. It checks the game against your build, then measures 20 cold starts and one reload in Chromium. The test simulates 10 Mbps with 40 ms latency. It uses software rendering. Check performance on real hardware separately.
+With the preview running, open another terminal and run `node tests/web-startup.mjs`. It measures 20 cold starts and one reload in Chromium at 10 Mbps with 40 ms latency. Compare the first paint, download, menu and 3D preview times. The first run also measures the wait after pressing **Start**. The test uses software rendering. Check real hardware separately.
+
+With Playwright WebKit installed, run `node tests/web-startup.mjs --webkit` to check for duplicate terrain requests on first and return visits. Both tests accept a local port as the last argument.

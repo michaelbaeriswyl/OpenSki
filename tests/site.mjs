@@ -13,10 +13,12 @@ try{
   const errors=[],remote=[];
   page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
-  page.on('request',r=>{if(/^https?:/.test(r.url()))remote.push(new URL(r.url()).origin)});
+  page.on('request',r=>{if(/^https?:/.test(r.url()))remote.push(new URL(r.url()).origin+new URL(r.url()).pathname)});
   page.setDefaultTimeout(90000);
+  const assets=['height.bin','horizon.bin','water.bin','trees.bin','summit.jpg'];
   if(pages){
-    const files=['index.html','roads.json','pistes.json','NOTICES.md','LICENSE','LEAFLET-LICENSE.txt','THREE-LICENSE.txt','_headers'];
+    const files=['index.html','roads.json','pistes.json','NOTICES.md','LICENSE','LEAFLET-LICENSE.txt','THREE-LICENSE.txt','_headers','media'];
+    assert.deepEqual(readdirSync('pages-dist/media').sort(),assets.sort());
     assert.deepEqual(readdirSync('pages-dist').sort(),files.sort());
     const [scope,...lines]=readFileSync('pages-dist/_headers','utf8').trimEnd().split('\n');
     assert.equal(scope,'/*');
@@ -24,11 +26,27 @@ try{
     assert.match(headers['Content-Security-Policy'],/script-src 'sha256-[A-Za-z0-9+/]+=*';/);
     assert.match(headers['Content-Security-Policy'],/frame-ancestors 'none'/);
     assert.equal(headers['X-Content-Type-Options'],'nosniff');
-    // Fulfil the one allowed request locally. No CDN, DNS or credentials needed.
     await page.route('https://openski.test/',route=>route.fulfill({
       headers,contentType:'text/html; charset=utf-8',path:'pages-dist/index.html'
     }));
+    // Try a damaged grid, then a failed transfer. Neither can start a
+    // partial game. The second retry should lead to normal play.
+    let failure='corrupt';
+    await page.route('https://openski.test/media/*',route=>{
+      const file=new URL(route.request().url()).pathname.slice('/media/'.length);
+      if(file==='water.bin'&&failure)return failure==='corrupt'?route.fulfill({body:'damaged'}):route.abort();
+      return assets.includes(file)?route.fulfill({path:'pages-dist/media/'+file}):route.abort();
+    });
     await page.goto('https://openski.test/');
+    for(const next of ['offline',null]){
+      const retry=page.getByRole('button',{name:'Retry'});
+      await retry.waitFor();
+      assert.equal(await page.getAttribute('body','data-mode'),'loading');
+      assert.match(await page.innerText('#message'),/connection/);
+      failure=next;
+      errors.length=remote.length=0;
+      await retry.click();
+    }
   }else await page.goto(pathToFileURL('dist/index.html').href);
   assert.equal(await page.title(),'OpenSki');
   const policy=await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
@@ -69,7 +87,7 @@ try{
   assert.equal(await page.getAttribute('#mapToggle','aria-expanded'),'false');
   await page.locator('#creditsButton').waitFor({state:'visible'});
   assert.ok(await credit.isHidden());
-  assert.deepEqual(remote,pages?['https://openski.test']:[]);
+  assert.deepEqual(remote.sort(),pages?assets.filter(file=>file.endsWith('.bin')).map(file=>'https://openski.test/media/'+file).sort():[]);
   assert.deepEqual(errors,[]);
   console.log('Packaged game loaded, opened the map, launched and paused offline.');
 }finally{await browser.close()}
