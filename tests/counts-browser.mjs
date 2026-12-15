@@ -26,7 +26,7 @@ export async function checkCounts(browser, rules) {
       counts.push([request.url(), request.method(), request.postData(), headers.origin, headers['content-type'],
         headers.cookie, headers.referer, headers.authorization]);
       // A failed request must leave the game playable and never retry.
-      return request.postData() === 'board' ? route.abort() : route.fulfill({status:204});
+      return request.postData() === 'board:again' ? route.abort() : route.fulfill({status:204});
     }
     const file = pathname === '/' ? 'index.html' : pathname === '/play' ? 'play.html' : pathname.slice(1);
     if (request.method() !== 'GET' || !/^(index\.html|play\.html|site\.(css|js)|media\/[\w.-]+)$/.test(file)) {
@@ -59,7 +59,7 @@ export async function checkCounts(browser, rules) {
     }
     await page.click('#backToStart');
   }
-  const expected = ['home','copy','play','ski','ski','ski','board','flight','speed'].map(event => {
+  const expected = ['home','copy','play','ski:direct','ski:again','ski:again','board:again','flight:again','speed:again'].map(event => {
     const origin = ['home','copy'].includes(event) ? home : play;
     return [origin+'/_counts','POST',event,origin,'text/plain;charset=UTF-8',undefined,undefined,undefined];
   });
@@ -74,6 +74,35 @@ export async function checkCounts(browser, rules) {
   await page.click('#start',{timeout:90000});
   await page.click('#pause');
   assert.deepEqual(counts,expected);
+  await page.goto(play+'/#privacy');
+  const exclude = page.getByLabel('Exclude this browser from counts');
+  await exclude.check();
+  await page.reload();
+  assert.equal(await exclude.isChecked(),true);
+  await page.goto(play+'/play');
+  await page.click('#start',{timeout:90000});
+  await page.click('#pause');
+  assert.deepEqual(counts,expected);
+  await page.goto(play+'/#privacy');
+  await exclude.uncheck();
+  await page.goto(play+'/?utm_source=signal&ignore=private');
+  await page.goto(play+'/play');
+  await page.click('#start',{timeout:90000});
+  await page.click('#pause');
+  assert.deepEqual(counts.slice(expected.length).map(c=>c[2]),['home','play','ski:signal']);
+  await page.goto(play+'/');
+  await page.goto(play+'/#privacy');
+  await exclude.waitFor();
+  const before = counts.length;
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => { throw new DOMException('Full','QuotaExceededError') };
+  });
+  await exclude.check();
+  await page.getByRole('alert').waitFor();
+  await page.getByRole('button',{name:'Close privacy notice'}).click();
+  await page.click('#copy');
+  assert.equal(await page.innerText('[role=status]'),'Copied');
+  assert.equal(counts.length,before);
   assert.deepEqual(errors,[]);
   await page.close();
   console.log('Verified anonymous counts, restarts, resumes, failed requests, offline mode and privacy signals.');

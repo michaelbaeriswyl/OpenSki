@@ -155,7 +155,7 @@ try {
   await page.getByRole('button',{name:'Privacy'}).click();
   assert.ok(await privacy.isVisible());
   const notice = await privacy.locator('p').innerText();
-  assert.equal(notice,'We count page loads, prompt copies and run starts by sport. We keep daily totals for 30 days. No cookies or player IDs. Cloudflare handles web requests, including IP addresses.');
+  assert.equal(notice,'We count page loads, prompt copies, runs and play sessions. We keep separate daily totals by sport, country, device and source for 30 days. No cookies or player IDs. Your tab remembers when you play and how you arrived. Cloudflare handles web requests, including IP addresses.');
   await privacy.getByRole('button',{name:'Close privacy notice'}).click();
   assert.ok(await privacy.isHidden());
   await page.click('#showPrivacy');

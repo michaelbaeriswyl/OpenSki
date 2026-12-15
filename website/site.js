@@ -1,8 +1,17 @@
 // The launch build injects count from src/app/count.js. Keep this page
 // usable directly from the source folder without the build step.
 const countAction = typeof count === 'function' ? count : () => {};
-countAction('home');
-document.querySelector('#showPrivacy').addEventListener('click', () => document.querySelector('#privacy').showModal());
+if (typeof setupCounts === 'function') setupCounts(document.querySelector('#excludeCounts'));
+const privacy = document.querySelector('#privacy');
+function openPrivacy() {
+  if (!privacy.open) privacy.showModal();
+}
+if (location.hash === '#privacy') openPrivacy();
+else countAction('home');
+window.addEventListener('hashchange', () => {
+  if (location.hash === '#privacy') openPrivacy();
+});
+document.querySelector('#showPrivacy').addEventListener('click', openPrivacy);
 const film = document.querySelector('dialog[aria-describedby="filmCredits"]');
 const video = film.querySelector('video');
 document.querySelector('#watch').addEventListener('click', event => {

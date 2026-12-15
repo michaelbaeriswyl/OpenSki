@@ -100,6 +100,9 @@ footer nav a { text-decoration:none }
 #privacy { width:min(440px,90vw); padding:28px; color:var(--ink); background:var(--page); border-radius:22px }
 #privacy h2 { font-size:26px; letter-spacing:-.04em; margin-bottom:12px }
 #privacy p { font-size:16px; color:#445169 }
+#privacy label { margin-top:16px; font-weight:600; cursor:pointer }
+#privacy label:not([hidden]) { display:flex; align-items:center; gap:9px }
+#excludeCounts { width:18px; height:18px; accent-color:var(--ink) }
 #privacy button { background:none; color:var(--ink) }
 @media(max-width:960px) {
   .sports { grid-template-columns:1fr 1fr }

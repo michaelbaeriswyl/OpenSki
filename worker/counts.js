@@ -1,5 +1,17 @@
 const events = ['home', 'play', 'copy', 'ski', 'board', 'flight', 'speed'];
-const maxBytes = Math.max(...events.map(name => name.length));
+const sports = events.slice(3);
+const sources = ['github','linkedin','instagram','facebook','reddit','youtube','x','search',
+  'signal','whatsapp','email','direct','other','again'];
+const accepted = new Set([...events, ...sports.flatMap(s => sources.map(src => s + ':' + src))]);
+const maxBytes = Math.max(...Array.from(accepted, name => name.length));
+
+function device(ua) {
+  if (/iPhone|iPod/i.test(ua)) return 'iphone';
+  if (/Android/i.test(ua)) return 'android';
+  if (/iPad/i.test(ua)) return 'ipad';
+  if (/Macintosh|Windows|Linux|CrOS/i.test(ua)) return 'computer';
+  return 'other';
+}
 const headers = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
 const empty = status => new Response(null, { status, headers });
 
@@ -19,7 +31,7 @@ async function readEvent(request) {
     name += String.fromCharCode(...value);
   }
   if (length !== null && length !== String(name.length)) return;
-  if (events.includes(name)) return name;
+  if (accepted.has(name)) return name;
 }
 
 function authorized(header, token) {
@@ -48,13 +60,17 @@ export default {
         if (!/^text\/plain(?:\s*;\s*charset=utf-8)?$/i.test(headers.get('Content-Type'))) return empty(415);
         name = await readEvent(request);
         if (!name) return empty(400);
+        if (name.includes(':') && !name.endsWith(':again')) {
+          const code = request.cf?.country;
+          name += ':' + (/^[A-Z]{2}$/.test(code) ? code : 'XX') + ':' + device(headers.get('User-Agent') || '');
+        }
       } else if (method === 'GET') {
         if (!authorized(headers.get('Authorization'), env.COUNTS_TOKEN)) return empty(401);
       } else {
         return empty(405);
       }
 
-      // The object receives no request headers, credentials or visitor metadata.
+      // Only bounded categories reach storage. Drop headers, addresses and credentials.
       return await env.COUNTS.getByName('daily').fetch('https://counts.internal/' + name, { method });
     } catch {
       return empty(503);
@@ -70,6 +86,9 @@ export class DailyCounts {
     this.storage = state.storage;
     this.sql = state.storage.sql;
     const columns = events.map(name => name + ' INTEGER NOT NULL DEFAULT 0');
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS breakdown (
+      day TEXT, kind TEXT, label TEXT, n INTEGER NOT NULL,
+      PRIMARY KEY(day, kind, label))`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS daily (day TEXT PRIMARY KEY, ${columns.join(', ')})`);
   }
 
@@ -83,14 +102,32 @@ export class DailyCounts {
     const now = Date.now();
     if (request.method === 'GET') {
       const days = this.sql.exec('SELECT * FROM daily WHERE day > ? ORDER BY day', day(now - retention));
-      return Response.json({ days: [...days] }, { headers });
+      const breakdowns = [...this.sql.exec('SELECT * FROM breakdown WHERE day > ? ORDER BY day, kind, label', day(now - retention))];
+      return Response.json({ days: [...days], ...(breakdowns.length ? {breakdowns} : {}) }, { headers });
     }
 
-    const name = new URL(request.url).pathname.slice(1);
-    // Only a fixed column name may appear in the atomic increment.
+    const parts = new URL(request.url).pathname.slice(1).split(':');
+    const [name, source, country, platform] = parts;
     if (request.method !== 'POST' || !events.includes(name)) return empty(400);
+    const totals = [];
+    if (parts.length > 1) {
+      if (!sports.includes(name) || !sources.includes(source)) return empty(400);
+      if (source === 'again') {
+        if (parts.length !== 2) return empty(400);
+        totals.push(['repeat', name]);
+      } else {
+        if (parts.length !== 4 || !/^[A-Z]{2}$/.test(country) ||
+            !['iphone','android','ipad','computer','other'].includes(platform)) return empty(400);
+        totals.push(['first',name], ['country',country], ['device',platform], ['source',source]);
+      }
+    }
+    // Separate counters, never one row per session. Keep all writes synchronous.
     this.sql.exec(`INSERT INTO daily (day, ${name}) VALUES (?, 1)
       ON CONFLICT(day) DO UPDATE SET ${name} = ${name} + 1`, day(now));
+    for (const [kind, label] of totals) {
+      this.sql.exec(`INSERT INTO breakdown (day,kind,label,n) VALUES (?,?,?,1)
+        ON CONFLICT(day,kind,label) DO UPDATE SET n = n + 1`, day(now), kind, label);
+    }
     const alarm = await this.storage.getAlarm();
     if (alarm === null || alarm > Date.parse(day(now)) + retention) await this.scheduleExpiry();
     return empty(204);
@@ -102,7 +139,9 @@ export class DailyCounts {
   }
 
   async alarm() {
-    this.sql.exec('DELETE FROM daily WHERE day <= ?', day(Date.now() - retention));
+    const cutoff = day(Date.now() - retention);
+    this.sql.exec('DELETE FROM breakdown WHERE day <= ?', cutoff);
+    this.sql.exec('DELETE FROM daily WHERE day <= ?', cutoff);
     await this.scheduleExpiry();
   }
 }
