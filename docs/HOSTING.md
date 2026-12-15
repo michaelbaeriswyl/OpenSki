@@ -19,6 +19,12 @@ To update the illustration, run `node tools/website-relief.mjs`. For the film, r
 
 The homepage and hosted Schwarzsee game send counts only on openski.dev and www.openski.dev. Offline games and other mountains skip them. Home and Game count page loads. Copies counts successful **Copy prompt** button presses. Each sport counts starts and restarts. Resuming a run and copying text by hand add nothing.
 
+The first run in a tab starts a session. Reloads keep it. After 30 minutes without a counted action, the next run starts another session. We count repeat runs separately. Older game builds only contribute run totals.
+
+To leave your own tests out, open **Privacy** on the homepage and check **Exclude this browser from counts**. Repeat on each device and browser. Clearing site data resets this preference.
+
+The private report includes separate daily totals for first sport, device, country and source. Cloudflare supplies the approximate country. Devices are broad estimates. The browser reduces referral links to known sources and groups unfamiliar sites as Other. Missing referrals count as Direct or unknown. For shared links, add a supported tag like `?utm_source=signal`. No URL or browser string goes into storage.
+
 These are approximate totals. Repeats and bots can count. The counter skips browsers that send Global Privacy Control or the older Do Not Track signal.
 
 The Worker saves daily totals for 30 days in one SQLite Durable Object. OpenSki stores no IP addresses, cookies, player IDs or prompt text. [Cloudflare](https://www.cloudflare.com/privacypolicy/) handles web requests, including IP addresses.

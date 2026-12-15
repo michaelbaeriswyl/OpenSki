@@ -37,7 +37,9 @@ function fixture(t) {
     }) }
   };
   async function send(init, path = '/_counts') {
-    const response = await worker.fetch(new Request(origin + path, init), env);
+    const request = new Request(origin + path, init);
+    request.cf = {country:'CH'};
+    const response = await worker.fetch(request, env);
     if (path.split('?')[0] === '/_counts') {
       assert.equal(response.headers.get('Cache-Control'), 'no-store');
       assert.equal(response.headers.get('Set-Cookie'), null);
@@ -128,6 +130,58 @@ test('all events increment one UTC row without forwarding user data', async t =>
     assert.equal(request.body, null);
     assert.ok(['/', ...Object.keys(zero).map(key => '/' + key)].includes(new URL(request.url).pathname));
   }
+});
+
+test('one tab counts a new session after 30 minutes and sends only known source labels', async t => {
+  const { count } = await import('../src/app/count.js');
+  const tab = new Map(), bodies = [];
+  const fake = {
+    location: {origin:'https://www.openski.dev',search:'?utm_source=private'},
+    document: {referrer:'https://github.com/example?email=private'},
+    navigator: {onLine:true}, localStorage: {getItem:()=>null},
+    sessionStorage: {getItem:k=>tab.get(k),setItem:(k,v)=>tab.set(k,v)},
+    fetch: async (_,opts) => bodies.push(opts.body)
+  };
+  for (const [key,value] of Object.entries(fake)) {
+    const old = Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{configurable:true,value});
+    t.after(()=>{ if(old) Object.defineProperty(globalThis,key,old); else delete globalThis[key] });
+  }
+  const clock = t.mock.method(Date,'now',()=>1000);
+  await count('home');
+  fake.location.search = '';
+  fake.document.referrer = fake.location.origin;
+  await count('play');
+  await count('ski');
+  clock.mock.mockImplementation(()=>1000 + 1799999);
+  await count('ski');
+  clock.mock.mockImplementation(()=>1000 + 1799999 + 1800000);
+  await count('board');
+  assert.deepEqual(bodies,['home','play','ski:github','ski:again','board:direct']);
+  assert.doesNotMatch(JSON.stringify([...tab]),/private|example|https/);
+});
+
+test('sessions produce independent totals and expire with runs', async t => {
+  const { post, report, forwarded, expire, storage } = fixture(t);
+  for (const body of ['ski:', 'ski:test', 'home:github', 'ski:github:US', 'ski:github?email', 'play:again'])
+    assert.equal((await post(body)).status, 400);
+  const headers = {'User-Agent':'iPhone private', 'CF-IPCountry':'US', 'Cookie':'private',
+    'Referer':origin+'/private', 'CF-Connecting-IP':'192.0.2.1'};
+  for (const body of ['ski:github','ski:github','board:again','speed'])
+    assert.equal((await post(body,headers)).status,204);
+  for (const { request } of forwarded) {
+    assert.deepEqual([...request.headers], []);
+    assert.doesNotMatch(request.url,/private|192\.0/);
+  }
+  assert.deepEqual(await report(), {
+    days:[{day:'2026-12-31', ...zero, ski:2, board:1, speed:1}],
+    breakdowns:[['country','CH',2],['device','iphone',2],['first','ski',2],['repeat','board',1],['source','github',2]]
+      .map(([kind,label,n])=>({day:'2026-12-31',kind,label,n}))
+  });
+  Date.now.mock.mockImplementation(() => Date.parse('2027-01-30'));
+  await expire();
+  assert.equal(storage.sql.exec('SELECT * FROM breakdown').length,0);
+  assert.deepEqual(await report(),{days:[]});
 });
 
 test('a counter with an older alarm adopts the shorter window on first use', async t => {
