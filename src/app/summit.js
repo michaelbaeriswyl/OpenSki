@@ -14,17 +14,18 @@ export function portrait(land,sport,jacket,hour){
   return Object.assign(s,{sport,jacket,hour});
 }
 
-export function summitCamera(camera,s,{seconds,width,height,left}){
+export function summitCamera(camera,s,{seconds,width,height,frameHeight=height,left}){
   const yaw=summit.heading+(12+1.65*seconds)*rad;
   const speed=s.sport==='speed',flight=s.sport==='flight'||speed;
   const xFraction=flight&&left===0 ? .5 : Math.max(.67,(left+width)/(2*width));
-  const distance=speed?Math.max(11,9.5*height/(width-left)):flight?Math.max(17,14*height/(width-left)):10;
+  const distance=speed?Math.max(11,9.5*frameHeight/(width-left)):flight?Math.max(17,14*frameHeight/(width-left)):10;
   const focus=speed?3.05:flight?4.1:2.4;
   const y=s.y+s.air;
   camera.position.set(s.x-distance*Math.sin(yaw),y+focus+distance*.17,s.z+distance*Math.cos(yaw));
   camera.lookAt(s.x,y+focus,s.z);
   camera.fov=51;
-  camera.setViewOffset(width,height,(.5-xFraction)*width,-height*(flight?.015:.03),width,height);
+  // Frame the rider above the card and extend the same view to the bottom.
+  camera.setViewOffset(width,frameHeight,(.5-xFraction)*width,-frameHeight*(flight?.015:.03),width,height);
 }
 
 // The mountain, renderer and sound context are shared with the actual run.
@@ -89,14 +90,14 @@ export function summitPreview(land,fx,render){
     if(last&&moving)seconds+=Math.min(.1,(now-last)/1000);
     last=now;dirty=false;
     const panel=id('planner').getBoundingClientRect();
-    const width=innerWidth,height=phone.matches?Math.max(120,Math.ceil(panel.top+22)):innerHeight;
+    const width=innerWidth,height=innerHeight;
+    const frameHeight=phone.matches?Math.max(120,Math.ceil(panel.top+22)):height;
     const left=phone.matches?0:Math.min(width*.6,panel.right);
-    canvas.style.setProperty('--summit-height',height+'px');
     const sport=document.querySelector('#sports [aria-pressed=true]').dataset.sport;
     const jacket=document.querySelector('input[name=jacket]:checked').value;
     const s=portrait(land,sport,jacket,id('hour').valueAsNumber);
     try{
-      render(s,{width,height,left,seconds});
+      render(s,{width,height,frameHeight,left,seconds});
       canvas.classList.add('live');
     }catch(e){
       failed=true;canvas.classList.remove('live');console.error(e);

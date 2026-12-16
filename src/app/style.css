@@ -249,9 +249,8 @@ header.soloOnly{display:flex;align-items:center;gap:11px;margin-bottom:10px}
  #planner h1{font-size:36px}
 }
 @media(max-width:740px) and (orientation:portrait){
- body[data-mode=map]{background-position:68% top,center,center;background-size:auto max(64vw,100dvh - 434px),cover,cover}
  body[data-mode=map] #setup{display:flex;flex-direction:column-reverse;left:50%;top:auto;bottom:21px;transform:translateX(-50%);width:min(430px,calc(100% - 20px));gap:9px;right:auto}
- body[data-mode=loading]{background-position:68% center,center,center}
+ body[data-mode=map],body[data-mode=loading]{background-position:68% center,center,center}
  #planner{padding:16px 18px 10px;max-height:calc(100dvh - 34px);border-radius:18px}
  #planner h1{font-size:32px;letter-spacing:-1.7px}
  #planner h1 svg{width:37px}
@@ -322,7 +321,7 @@ body[data-mode=map]:not(.mapping) #ambience{display:flex}
 #ambience button:hover{background:#fff}
 #ambience svg{width:20px;height:20px;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:2;fill:none}
 #ambience [aria-pressed=true] .off,#ambience [aria-pressed=false] .on{display:none}
-body[data-mode=map] #mountain.live{display:block;height:var(--summit-height);pointer-events:none}
+body[data-mode=map] #mountain.live{display:block;pointer-events:none}
 
 /* Reuse the planner map without replacing the last rendered frame. */
 .routeOnly{display:none}
