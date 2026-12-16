@@ -30,6 +30,7 @@ async function checkWebKit() {
       await page.goto(url);
       await page.waitForSelector('#mountain.live');
       assert.deepEqual(layers.sort(), ['/media/height.bin','/media/horizon.bin','/media/trees.bin','/media/water.bin']);
+      await page.tap('#mapToggle');
       await page.tap('#start');
       await page.waitForFunction(() => Number(document.getElementById('speed').textContent) > 0);
       await page.tap('#pause');
@@ -69,7 +70,7 @@ try {
       offline:false, latency:40, downloadThroughput:1250000, uploadThroughput:250000
     });
     async function measure() {
-      await page.waitForSelector('body:has(#mountain.live) #start:enabled', {timeout:50000});
+      await page.waitForSelector('body:has(#mountain.live) #mapToggle:enabled', {timeout:50000});
       const stats = await page.evaluate(() => {
         const navigation = performance.getEntriesByType('navigation')[0];
         const assets = performance.getEntriesByType('resource').filter(item =>
@@ -92,6 +93,7 @@ try {
     console.log('Cold', i + 1, sample);
     if (i === 0) {
       const started = await page.evaluate(() => performance.now());
+      await page.click('#mapToggle');
       await page.click('#start');
       await page.waitForSelector('body[data-mode=ski] #pause');
       const ready = await page.evaluate(() => new Promise(resolve =>

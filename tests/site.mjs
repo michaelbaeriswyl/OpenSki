@@ -74,6 +74,18 @@ try{
   await credit.getByRole('button',{name:'Close'}).click();
   await page.click('#mapToggle');
   await page.locator('#map').waitFor();
+  assert.ok(await page.isHidden('#planner'));
+  assert.match(await page.innerText('#start'),/^Ride from /);
+  const heading=await page.inputValue('#degree');
+  await page.click('#bearing');
+  await page.locator('#degree').press('Home');
+  await page.locator('#degree').press('ArrowRight');
+  assert.equal(await page.innerText('#compass'),'001°');
+  await page.click('#auto');
+  assert.equal(await page.inputValue('#degree'),heading);
+  await page.keyboard.press('Escape');
+  assert.ok(await page.isVisible('#mapToggle'));
+  await page.click('#mapToggle');
   assert.ok(await credit.isHidden());
   assert.ok(await page.isEnabled('#start'));
   await page.click('#start');

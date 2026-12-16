@@ -35,6 +35,6 @@ To see active days and totals, load that secret into your local environment and 
 
 ## Time the first run
 
-With the preview running, open another terminal and run `node tests/web-startup.mjs`. It measures 20 cold starts and one reload in Chromium at 10 Mbps with 40 ms latency. Compare the first paint, download, menu and 3D preview times. The first run also measures the wait after pressing **Start**. The test uses software rendering. Check real hardware separately.
+With the preview running, open another terminal and run `node tests/web-startup.mjs`. It measures 20 cold starts and one reload in Chromium at 10 Mbps with 40 ms latency. Compare the first paint, download, menu and 3D preview times. The first run also measures the time from choosing **Ride Solo** to the first run. The test uses software rendering. Check real hardware separately.
 
 With Playwright WebKit installed, run `node tests/web-startup.mjs --webkit` to check for duplicate terrain requests on first and return visits. Both tests accept a local port as the last argument.

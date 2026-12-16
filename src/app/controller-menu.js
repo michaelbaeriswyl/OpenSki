@@ -12,22 +12,22 @@ export function controllerMenu(mode,press,planner){
     if(dx)return about.scrollBy(0,dx*about.clientHeight*.65);
     rows=[...about.querySelectorAll('button,summary,details[open] a')];
   }else if(mode==='map'){
-    if(menu)return click('start');
-    if(press.has(2)||accept&&el('details').hidden&&document.activeElement===el('mapToggle')){
-      click('mapToggle');
-      return el('mapToggle').focus();
-    }
     if(!el('details').hidden){
-      if(cancel)return click('mapToggle');
+      if(cancel||press.has(2))return click('mapBack');
+      if(menu||accept&&document.activeElement===el('start'))return click('start');
       if(accept){
         planner.pickCenter();
-        if(!el('start').disabled){click('mapToggle');el('start').focus()}
-      }else planner.pan(dx,dy,Number(press.has(5))-Number(press.has(4)));
+        if(!el('start').disabled)el('start').focus();
+      }else if(dx||dy||press.has(4)||press.has(5)){
+        el('map').focus();
+        planner.pan(dx,dy,Number(press.has(5))-Number(press.has(4)));
+      }
       return;
     }
+    if(menu||press.has(2))return click('mapToggle');
     rows=[document.querySelector('#sports [aria-pressed=true]'),document.querySelector('#jackets :checked'),
-      el('mapToggle'),el('hour'),el('start'),el('creditsButton'),el('makeMountain')].filter(b=>!b.disabled);
-    initial=el('start').disabled?el('mapToggle'):el('start');
+      el('hour'),el('mapToggle'),el('creditsButton'),el('makeMountain')];
+    initial=el('mapToggle');
   }else if(mode==='route'){
     if(menu||cancel||press.has(2))return click('continueRun');
     rows=[el('continueRun'),el('newRun')];

@@ -4,7 +4,7 @@ Pick a Swiss ski area. Paste this prompt into your coding agent and swap La Berr
 
 > Clone https://github.com/michaelbaeriswyl/OpenSki if needed. Use skills/openski/SKILL.md to build La Berra in Switzerland and open it locally.
 
-Open the **Local game** link, choose a sport and press **Start**. Press **M** to explore the runs.
+Open the **Local game** link, choose a sport and select **Ride Solo**. Pick a start on the map. Press **M** during your ride to see your route.
 
 The [OpenSki skill](../skills/openski/SKILL.md) needs a trusted local copy of the repo.
 If your agent supports skill installation, install the whole `skills/openski` folder.

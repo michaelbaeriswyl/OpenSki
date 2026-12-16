@@ -46,6 +46,7 @@ export async function checkCounts(browser, rules) {
   await page.waitForSelector('#mountain.live',{timeout:90000});
   for (const sport of ['ski','board','flight','speed']) {
     await page.click('[data-sport='+sport+']');
+    await page.click('#mapToggle');
     await page.click('#start');
     await page.click('#pause');
     if (sport === 'ski') {
@@ -71,7 +72,8 @@ export async function checkCounts(browser, rules) {
     assert.equal(await page.innerText('[role=status]'),'Copied');
   }
   await page.goto(play+'/play#gpc');
-  await page.click('#start',{timeout:90000});
+  await page.click('#mapToggle',{timeout:90000});
+  await page.click('#start');
   await page.click('#pause');
   assert.deepEqual(counts,expected);
   await page.goto(play+'/#privacy');
@@ -80,14 +82,16 @@ export async function checkCounts(browser, rules) {
   await page.reload();
   assert.equal(await exclude.isChecked(),true);
   await page.goto(play+'/play');
-  await page.click('#start',{timeout:90000});
+  await page.click('#mapToggle',{timeout:90000});
+  await page.click('#start');
   await page.click('#pause');
   assert.deepEqual(counts,expected);
   await page.goto(play+'/#privacy');
   await exclude.uncheck();
   await page.goto(play+'/?utm_source=signal&ignore=private');
   await page.goto(play+'/play');
-  await page.click('#start',{timeout:90000});
+  await page.click('#mapToggle',{timeout:90000});
+  await page.click('#start');
   await page.click('#pause');
   assert.deepEqual(counts.slice(expected.length).map(c=>c[2]),['home','play','ski:signal']);
   await page.goto(play+'/');

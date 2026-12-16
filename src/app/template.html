@@ -29,24 +29,25 @@
 <button data-sport="speed" aria-pressed="false" title="Boost to raise the wing. Jump on skis. Pull back to climb briefly or push forward to dive."><svg viewBox="0 0 32 24" aria-hidden="true"><path d="M3 9C6 0 24 0 27 8Q15 4 3 9Zm3-1 8 6 10-7m-10 7 3 3-3 4M6 21h17q3 0 4-2M11 18h12q3 0 4-2"/></svg>Speed Flyer</button>
 </div>
 <div id="jackets" role="radiogroup" aria-label="Jacket color"><span>Jacket</span></div>
-<div id="startLabel">
-<div><span id="runLabel">Choose your starting point</span><b id="pinName"></b></div>
-<button id="mapToggle" aria-expanded="false" aria-controls="details"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5 9 3l6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"/></svg><span>Open map</span></button>
-</div>
 <div id="timeRow"><label for="hour">Time</label><input id="hour" type="range" min="6" max="18" step="0.5" value="13" aria-label="Time of day" title="Swiss local time"><output for="hour" id="timeLabel" aria-hidden="true">13:00</output></div>
-<div id="warning" role="status"></div>
-<button id="start" class="go">Start <span aria-hidden="true">→</span></button>
+<button id="mapToggle" class="go" aria-expanded="false" aria-controls="details">Ride Solo</button>
 <footer><button id="creditsButton" aria-haspopup="dialog" aria-controls="credits">About OpenSki</button><small id="version">v{{VERSION}}</small></footer>
 </section>
 <section id="details" class="card" aria-label="{{NAME}} map and route options" hidden>
 <header class="routeOnly"><h2>Run map</h2><span id="position"></span></header>
-<h2 id="hint"></h2>
+<header class="soloOnly">
+<button id="mapBack" aria-label="Back to start"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m11 4-8 8 8 8M3 12H22"/></svg></button>
+<h2 id="runLabel">Choose your start</h2>
+</header>
+<p class="soloOnly" id="hint"></p>
 <div id="map" aria-label="{{NAME}} terrain and pistes"></div>
 <div id="mapOptions">
 <div id="legend"><span>Blue</span><span>Red</span><span>Black</span><span>Lift</span></div>
-<div id="metrics"><div>Elevation<b id="elev"></b></div><div>Slope<b id="grade"></b></div><div>Bearing<b id="compass"></b></div></div>
-<label id="direction">Direction <input id="degree" type="range" min="0" max="359" aria-label="Starting direction"><button id="auto">Downhill</button></label>
+<div id="metrics"><div>Elevation<b id="elev"></b></div><div>Slope<b id="grade"></b></div><button id="bearing" aria-controls="direction" aria-expanded="false">Direction <span aria-hidden="true">⌄</span><b id="compass"></b></button></div>
+<div id="direction" hidden><input id="degree" type="range" min="0" max="359" aria-label="Starting direction"><button id="auto">Auto</button></div>
 </div>
+<div id="warning" class="soloOnly" role="status"></div>
+<button id="start" class="go soloOnly"></button>
 <div class="routeOnly"><button id="newRun">Back to start</button><button id="continueRun" class="go">Resume</button></div>
 </section>
 </div>

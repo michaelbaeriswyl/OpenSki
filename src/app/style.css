@@ -189,11 +189,8 @@ body[data-mode=map] #setup{
 #credits #creator p:last-child{margin-bottom:0}
 #pitch{text-wrap:balance;color:#505567;font-size:15px;line-height:1.45;letter-spacing:-.1px;margin:14px 0 21px}
 .region{display:flex;align-items:center;justify-content:space-between;padding:17px 0;border-top:1px solid #423f5320}
-.region div span,#startLabel{font-size:12px;font-weight:600;color:#626376}
+.region div span{font-size:12px;font-weight:600;color:#626376}
 .region strong{display:block;font-size:22px;letter-spacing:-.8px;margin-top:1px}
-#mapToggle{display:flex;align-items:center;gap:7px;font-size:13px;color:#353c55;background:#ffffff9c;border-color:#30334b33;padding:10px 12px;border-radius:20px}
-#mapToggle:hover{background:#f8e8df}
-#mapToggle svg{width:16px;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linejoin:round}
 #sports{margin:0 0 16px;gap:6px}
 #sports button{white-space:nowrap;font-weight:550;padding:12px 1px 10px;border-radius:12px}
 #sports svg{width:29px;display:block;margin:0 auto 6px}
@@ -201,52 +198,50 @@ body[data-mode=map] #setup{
 @container (max-width:316px){
  #sports{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
-#startLabel{margin:0 0 15px;display:flex;align-items:center;gap:6px;justify-content:space-between;font-size:14px;color:#454e67}
-#startLabel #mapToggle{padding:7px 11px;white-space:nowrap}
-#pinName{display:block;font-size:12px;color:#b23a1c;overflow-wrap:anywhere}
-@media(max-width:540px){#startLabel{font-size:12px}#startLabel #mapToggle{font-size:12px;padding:6px 9px}}
 #jackets,#timeRow{color:#454e67;font-weight:550}
 #jackets{margin:0 0 15px}
 #hour{accent-color:#df592e;margin:0 4px}
 #timeLabel{width:40px;color:#262e49}
-#start{width:100%;margin:18px 0 0;border-radius:13px;padding:15px 20px;font-size:17px;position:relative;background:#cc4423}
-#start:hover{background:#b43619}
-#start span{position:absolute;right:19px;font-size:23px;line-height:19px}
+#mapToggle,#start{width:100%;min-height:46px;margin:16px 0 0;border-radius:13px;padding:13px 10px;font-size:16px;background:#cc4423}
+#mapToggle:hover,#start:hover{background:#b43619}
+#mapToggle,#start{display:flex;align-items:center;justify-content:center;gap:6px}
+#mapToggle::after,#start::after{content:"";flex:none;width:1em;height:.9em;background:currentColor;
+  clip-path:polygon(0 44%,79% 44%,48% 9%,57% 0,100% 50%,57% 100%,48% 91%,79% 56%,0 56%)}
 #planner footer{position:relative}
 #version{position:absolute;right:0;bottom:5px;font-size:11px;line-height:1.2;color:#65697c;font-variant-numeric:tabular-nums}
 #creditsButton{display:block;font-size:12px;color:#515672;background:transparent;border:0;padding:14px 8px 4px;margin:auto}
 #creditsButton:hover{text-decoration:underline}
 #credits ul{padding-left:20px;line-height:1.65}
-#mapToggle[aria-expanded=true]{background:#262e49;border-color:#262e49;color:white}
 #details{
   min-width:0;min-height:0;contain:size;overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;
   padding:12px;border:1px solid #ffffffba;border-radius:24px;color:#222b44;
   background:#fffbf7f5;box-shadow:0 20px 90px #31304638;container-type:inline-size
 }
-#hint{margin:4px 5px 14px;font-size:clamp(15px,4cqw,22px);letter-spacing:-.035em;line-height:1.2;text-wrap:balance}
-#hint small{display:block;margin-top:4px;font-size:12px;font-weight:500;letter-spacing:0;color:#626376}
-body[data-mode=route] #hint{display:none}
-@media(max-height:540px),(max-width:740px){
-  #hint{margin:2px 3px 8px;font-size:15px}
-}
+body[data-mode=map].mapping #planner{display:none}
+body[data-mode=map].mapping #setup{display:block;width:min(530px,calc(100% - 48px));right:auto}
+body[data-mode=map] #details{height:min(760px,90dvh);padding:20px}
+body[data-mode=route] #details .soloOnly,body[data-mode=route] #pinName,#direction[hidden]{display:none}
+header.soloOnly{display:flex;align-items:center;gap:11px;margin-bottom:10px}
+#runLabel{font-size:25px;letter-spacing:-1.1px;line-height:1.2;margin:0}
+#mapBack{border:none;border-radius:50%;background:#242d460d;padding:9px}
+#mapBack svg{display:block;width:18px;stroke:currentColor;stroke-width:2.2;fill:none}
+#hint{margin:0 2px 14px;color:#505a72;font-size:14px;letter-spacing:-.15px}
+#hint small{display:block;margin-top:3px}
+#pinName{position:absolute;top:-33px;left:50%;transform:translateX(-50%);font:700 12px/16px -apple-system,BlinkMacSystemFont,Arial,sans-serif;
+  color:white;background:#232c45;padding:5px 10px;border-radius:9px;white-space:nowrap;box-shadow:0 2px 8px #12183530;pointer-events:none}
 #details:not([hidden]){display:flex;flex-direction:column}
-#details #map{position:relative;flex:1 0 195px;min-height:195px;border-radius:15px;isolation:isolate}
-#mapOptions{padding:0 9px 3px;display:grid;grid-template-columns:1fr 1fr;align-items:center;gap:10px 24px}
-#legend{grid-column:1/-1}
-#legend{justify-content:center;gap:23px}
-#metrics{margin:0;min-width:0}
-#metrics{padding:0;border:none;color:#626376}
-#metrics b{color:#262e49;font-size:16px;margin-bottom:0}
-#direction{gap:9px}
-#direction input{width:0;accent-color:#df592e}
-#auto{color:#a23b1d}
-@container (width < 530px){
- #mapOptions{grid-template-columns:1fr;gap:7px;padding:0 3px}
- #legend{gap:13px}
- #direction{font-size:12px}
- #metrics{font-size:9px}
- #metrics b{margin-top:2px}
-}
+#details #map{position:relative;flex:1 0 110px;min-height:110px;border-radius:15px;isolation:isolate;outline:1px solid #2430451c}
+#mapOptions{padding:0 3px}
+#details #legend{justify-content:center;gap:clamp(10px,5cqw,20px);margin:12px 0;font-weight:600;font-size:12px}
+#metrics{margin:0;padding:10px 0 0;color:#626376;font-size:11px}
+#metrics b{margin:2px 0 0;color:#262e49;font-size:16px}
+#bearing{padding:0;border:none;background:none;text-align:right;font:inherit;letter-spacing:inherit;text-transform:inherit;color:#a13c20;min-height:44px}
+#bearing span{display:inline-block}
+#bearing[aria-expanded=true] span{transform:rotate(180deg)}
+#direction{gap:10px;margin-top:5px}
+#degree{width:0;min-height:36px;accent-color:#df592e}
+#auto{color:#a23b1d;font-size:14px;min-height:40px}
+#details #start{margin-top:12px}
 @media(max-height:700px){
  #planner{padding:19px 24px 12px}
  #pitch{margin:10px 0 12px}
@@ -262,39 +257,27 @@ body[data-mode=route] #hint{display:none}
  #pitch{font-size:13px;margin:7px 0 10px}
  .region{padding:10px 0}
  .region strong{font-size:19px}
- #sports,#jackets,#startLabel{margin:0 0 8px}
+ #sports,#jackets{margin:0 0 8px}
  #sports button{font-size:12px;padding:9px 0}
  #sports svg{width:23px;margin:0 auto 4px}
- #start{margin-top:9px;padding:12px}
+ #mapToggle{margin-top:9px;padding:12px}
  #creditsButton{padding-top:10px}
- body[data-mode=map].mapping #setup{height:calc(100dvh - 30px)}
- .mapping #planner{max-height:49dvh;flex-shrink:0}
- #details{flex:1;border-radius:18px;padding:8px}
- #details #map{border-radius:12px;flex-basis:125px;min-height:125px}
- #details #legend{margin-top:8px}
- .mapping #pitch{display:none}
- .mapping #planner h1{font-size:25px;letter-spacing:-1px}
- .mapping #planner h1 svg{width:30px}
- .mapping #planner .region{border:none;padding:6px 0 8px}
- #details #metrics{display:flex}
- #details #metrics b{font-size:14px}
- #details #mapOptions{gap:5px}
+ body[data-mode=map].mapping #setup{width:min(430px,calc(100% - 20px))}
+ body[data-mode=map] #details{height:min(647px,100dvh - 34px);padding:16px 15px}
 }
 @media(max-width:740px) and (orientation:landscape),(max-height:540px) and (orientation:landscape){
  body[data-mode=map] #setup{top:6px;left:8px;right:8px;transform:none;grid-template-columns:min(320px,48vw) minmax(0,1fr);gap:8px}
  #planner{max-height:calc(100dvh - 20px);padding:12px}
- #details{padding:7px;border-radius:16px}
- #details #map{flex-basis:125px;min-height:125px}
- #details #mapOptions{gap:3px 12px}
- #details #legend{margin-top:6px}
- body[data-mode=map].mapping #setup{bottom:24px}
- .mapping #planner{max-height:calc(100dvh - 30px)}
- .mapping #pitch{display:none}
- .mapping #planner h1{font-size:25px;letter-spacing:-1px}
- .mapping #planner h1 svg{width:30px}
- .mapping #planner .region{border:none;padding:6px 0 8px}
- .mapping #planner :is(#startLabel,#jackets,#sports){margin:3px 0}
- .mapping #start{margin-top:5px;padding:11px 0}
+ body[data-mode=map].mapping #setup{width:calc(100% - 16px)}
+ body[data-mode=map] #details:not([hidden]){height:calc(100dvh - 14px);padding:10px;display:grid;
+   grid-template-columns:1.2fr 1fr;grid-template-rows:auto auto 1fr auto auto;column-gap:14px}
+ body[data-mode=map] #details #map{grid-column:1;grid-row:1/-1;height:100%}
+ #runLabel{font-size:20px}
+ #hint{margin-bottom:6px;font-size:12px}
+ header.soloOnly{margin-bottom:4px}
+ #details #legend{margin:6px 0;gap:9px;font-size:10px}
+ #metrics{font-size:9px;letter-spacing:.8px;padding-top:2px}
+ #details #start{margin-top:5px;font-size:14px}
  #planner #sports button{font-size:12px}
  #planner #sports svg{display:none}
 }
@@ -321,22 +304,15 @@ body[data-mode=route] #hint{display:none}
  .region{padding:5px 0}
  #sports button{padding:7px 0}
  #sports svg{display:none}
- #start{margin-top:4px;padding:10px 0}
+ #mapToggle{margin-top:4px;padding:10px 0}
  #creditsButton{padding-top:6px}
- .mapping #planner{max-height:54dvh;padding:10px 12px}
- #details #legend{margin-top:4px}
- #details #mapOptions{gap:3px}
- #details #hint{margin:0 2px 6px}
- #details #auto{padding:3px 2px}
- .mapping #planner header,.mapping #sports svg{display:none}
- .mapping #planner .region{padding-top:0}
- .mapping #start{margin-top:3px;padding:10px 0}
- .mapping #planner :is(#startLabel,#jackets,#sports){margin:4px 0}
+ #details #legend{margin:8px 0}
+ #details #hint{margin:0 2px 8px}
+ #metrics{font-size:10px;letter-spacing:1px;padding-top:5px}
 }
 @media(max-width:890px),(max-height:540px){
  #map .label.minor{display:none}
  #map .leaflet-control-zoom{margin:9px!important}
- .mapping #planner .region strong{font-size:18px}
 }
 
 #ambience{display:none;position:absolute;top:max(15px,env(safe-area-inset-top));right:17px;gap:3px;border:1px solid #ffffffb0;background:#fffbf7dd;color:#222b44;border-radius:30px;padding:2px;box-shadow:0 4px 22px #222b4415;z-index:1001}

@@ -83,6 +83,7 @@ try{
     assert.equal(await page.innerText('#elev'),'2,050 m');
     await pickOnMap(page,pack.starts[1]);
     assert.equal(await page.innerText('#elev'),'1,550 m');
+    await page.click('#mapBack');
     // The isolated mountain has rendered and its map has accepted a click.
     // Software rendering can take several seconds per frame in CI. Keep the
     // simulation, inputs and HUD running at normal speed for the distance test.
@@ -95,6 +96,7 @@ try{
     for(const sport of ['ski','board','flight','speed']){
       console.log('Testing movement on Test Ridge',sport);
       await page.click('[data-sport='+sport+']');
+      await page.click('#mapToggle');
       await page.click('#start');
       if(sport==='speed')await page.keyboard.down('KeyW');
       await page.waitForFunction(()=>document.body.dataset.mode==='ski'&&parseInt(document.querySelector('#length').textContent)>4);
