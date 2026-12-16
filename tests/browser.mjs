@@ -40,10 +40,10 @@ try{
   });
   assert.deepEqual(backdrop,[2560,1520],'unexpected summit cover resolution');
   assert.equal(await p.innerText('.region strong'),'Schwarzsee, Switzerland');
-  assert.ok(!await p.isVisible('#map')&&await p.isVisible('#start'));
+  assert.ok(!await p.isVisible('#map')&&await p.isVisible('#mapToggle'));
   assert.equal(await p.locator('#preview,#previewBar,#drop').count(),0);
   assert.equal(await p.locator('#planner #starts').count(),0);
-  assert.equal((await p.innerText('#startLabel')).replace(/\s+/g,' '),'Choose your starting point Open map');
+  assert.equal(await p.innerText('#mapToggle'),'Ride Solo');
   assert.equal(await p.locator('#piste,#runPicker,#places,#routes,#areaRow,#draw,#reset').count(),0);
   assert.equal(await p.textContent('#compass'),'284°');
   assert.equal(await p.textContent('#elev'),'1,747 m');
@@ -75,12 +75,13 @@ try{
     assert.ok((await p.innerText('#credits')).includes(text));
   await p.click('#credits button');await expectMode('map');
   async function checkCoverage(){
-    assert.ok(await p.locator('h2#hint').evaluate(title=>{
+    assert.ok(await p.locator('h2#runLabel').evaluate(title=>{
       const box=title.getBoundingClientRect(),style=getComputedStyle(title);
-      return box.height>0&&box.bottom<=document.querySelector('#map').getBoundingClientRect().top&&
+      const map=document.querySelector('#map').getBoundingClientRect();
+      return box.height>0&&(box.bottom<=map.top||box.left>=map.right)&&
         box.top>=0&&title.scrollWidth<=title.clientWidth+1&&parseFloat(style.fontSize)>=15&&
         Number(style.fontWeight)>=600;
-    }),'prominent instruction above the start map');
+    }),'prominent instruction above or beside the start map');
     const frame=await p.locator('#map').boundingBox();
     const image=await p.locator('#map .leaflet-image-layer').boundingBox();
     // Leaflet rounds projected corners to whole CSS pixels.
@@ -89,25 +90,23 @@ try{
       image.y+image.height>=frame.y+frame.height-.5,
       'Terrain does not fill map '+JSON.stringify({frame,image}));
   }
-  const panel=await p.locator('#planner').boundingBox();
   await p.click('#mapToggle');await shot('map');
-  assert.deepEqual(await p.locator('#planner').boundingBox(),panel);
-  assert.ok(await p.isVisible('#pitch')&&await p.isVisible('#map'));
-  assert.ok((await p.locator('#details').boundingBox()).x>panel.x+panel.width);
-  await p.click('#mapToggle');
-  assert.ok(!await p.isVisible('#map')&&await p.isVisible('#start'));
+  assert.ok(await p.isHidden('#planner')&&await p.isVisible('#map'));
+  assert.equal(await p.innerText('#start'),'Ride from the top lift');
+  await p.click('#mapBack');
+  assert.ok(!await p.isVisible('#map')&&await p.isVisible('#mapToggle'));
   await p.click('#mapToggle');
   for(const [width,height] of [[1425,831],[544,800],[650,750],[750,920],[650,850],[740,920],[390,815],[844,390],[320,568],[740,920],[1230,740]]){
     await p.setViewportSize({width,height});
     await p.waitForTimeout(400); // Let any animated Leaflet pan finish.
     await p.waitForFunction(()=>{
       const pin=document.querySelector('.pin').getBoundingClientRect();
-      const panel=document.querySelector('#planner').getBoundingClientRect();
+      const action=document.querySelector('#start').getBoundingClientRect();
       const map=document.querySelector('#map').getBoundingClientRect();
       const side=document.querySelector('#details').getBoundingClientRect();
       return pin.x>map.x&&pin.right<map.right&&pin.top>map.top&&pin.bottom<map.bottom&&
-        (side.bottom<=panel.top||side.left>=panel.right)&&pin.x>0&&pin.y>0&&pin.right<innerWidth&&pin.bottom<innerHeight&&
-        (pin.bottom<panel.top||pin.x>panel.right);
+        side.top>=0&&action.bottom<=innerHeight&&action.right<=innerWidth&&
+        (map.bottom<=action.top||map.right<=action.left);
     },null,{timeout:2500});
     await checkCoverage();
     if(width===1425){
@@ -130,7 +129,7 @@ try{
         const pin=await p.locator('.pin').boundingBox();
         assert.ok(Math.abs(pin.x+pin.width/2-x)<2,'edge pin shifted');
       }
-      await p.click('#mapToggle');await p.click('#mapToggle');
+      await p.click('#mapBack');await p.click('#mapToggle');
       await pickOnMap(p,point('Top lift'));
       await checkCoverage();
     }
@@ -151,11 +150,14 @@ try{
   await p.mouse.click(lake.x+lake.width/2,lake.y);assert.ok(await p.isEnabled('#start'));
   const picked=await p.innerText('#elev');
   assert.match(picked,/^[0-9,]+ m$/);
-  assert.equal(await p.innerText('#pinName'),picked);
+  assert.equal(await p.innerText('#start'),'Ride from '+picked);
   assert.doesNotMatch(await p.textContent('#setup'),/map pin/i);
-  await p.click('[data-sport=flight]');assert.ok(await p.isEnabled('#start'));
-  await p.click('[data-sport=board]');assert.ok(await p.isEnabled('#start'));
-  await p.click('[data-sport=ski]');
+  for(const sport of ['flight','board','ski']){
+    await p.click('#mapBack');
+    await p.click('[data-sport='+sport+']');
+    await p.click('#mapToggle');
+    assert.ok(await p.isEnabled('#start'));
+  }
   await pickOnMap(p,point('Summit'));
   assert.equal(await p.innerText('#elev'),'2,185 m');
   assert.equal(await p.innerText('#pinName'),'Summit');
@@ -202,29 +204,37 @@ try{
   await p.keyboard.up('KeyW');await p.keyboard.press('Space');
   await p.keyboard.down('ArrowLeft');await p.waitForTimeout(410);await p.keyboard.up('ArrowLeft');
   await shot('ski');
-  await p.click('#miniButton');await expectMode('route');await p.click('#newRun');await expectMode('map');
+  await p.click('#miniButton');await expectMode('route');
+  assert.equal(await p.locator('#map path.lastRide').count(),0);
+  assert.equal(await p.locator('#map path[stroke="#db381b"]:not([stroke-dasharray])').count(),1);
+  await p.click('#newRun');await expectMode('map');
   assert.equal(await p.getAttribute('#mapToggle','aria-expanded'),'false');
   await p.click('#mapToggle');
-  assert.match(await p.innerText('#hint'),/last run/);
+  assert.match(await p.innerText('#hint'),/dashed orange line shows your last ride/);
   // A short run can round to a horizontal stroke at overview zoom.
   // Its SVG bounding box has zero height even though it paints.
   await p.waitForFunction(()=>{
-    const path=document.querySelector('path[stroke="#d73416"]');
+    const path=document.querySelector('#map path.lastRide');
     return path?.getTotalLength()>0&&path.checkVisibility()&&getComputedStyle(path).strokeWidth!=='0px';
   });
+  const previous=p.locator('#map path.lastRide');
+  assert.equal(await previous.getAttribute('stroke'),'#ed8100');
+  assert.equal(await previous.getAttribute('stroke-dasharray'),'6 7');
+  assert.ok(await p.locator('#map path[stroke="#ce301f"]:not([stroke-dasharray])').count()>0);
   assert.ok(await p.locator('#map path[stroke]').count()>10);
   await p.locator('#map').press('Enter');
-  assert.match(await p.innerText('#pinName'),/ m$/);
+  assert.match(await p.innerText('#start'),/ m$/);
   await pickOnMap(p,point('Top lift'));
   await checkCoverage();
   await shot('piste');
+  await p.click('#mapBack');
   assert.equal(await p.locator('#jackets input:checked').inputValue(),'Ember');
   await p.check('#jackets [value=Lagoon]');
   await hour.press('ArrowLeft');
   for(const sport of ['board','flight','speed','ski']){
     await p.click('[data-sport='+sport+']');
-    assert.equal(await p.innerText('#runLabel'),sport==='flight'?'Choose your launch point':'Choose your starting point');
-    assert.equal(await p.locator('#startLabel #mapToggle').count(),1);
+    await p.click('#mapToggle');
+    assert.equal(await p.innerText('#runLabel'),sport==='flight'?'Choose your launch':'Choose your start');
     assert.equal(await p.locator('#airRow,#breeze').count(),0);
     assert.equal(await p.locator('#jackets input:checked').inputValue(),'Lagoon');
     assert.equal(await p.getAttribute('[data-sport='+sport+']','aria-pressed'),'true');
@@ -282,9 +292,9 @@ try{
   await hour.tap();await checkTime('12','12:00');
   await p.tap('#jackets [value=Berry]');
   assert.equal(await p.locator('#jackets input:checked').inputValue(),'Berry');
-  await p.tap('#mapToggle');await pickOnMap(p,point('Lake view'),true);await p.tap('#mapToggle');
+  await p.tap('#mapToggle');await pickOnMap(p,point('Lake view'),true);await p.tap('#mapBack');
   assert.equal(await p.innerText('#pinName'),'Lake view');await shot('mobile');
-  await p.tap('#start');
+  await p.tap('#mapToggle');await p.tap('#start');
   assert.equal(await p.inputValue('#hour'),'12');
   await expectMode('ski');
   // Hold beyond the long-press threshold, release, then steer the other way.
@@ -321,7 +331,7 @@ try{
   await p.tap('#backToStart');await expectMode('map');
   assert.equal(await p.getAttribute('#mapToggle','aria-expanded'),'false');
   assert.equal(await p.innerText('#pinName'),'Lake view');
-  await p.tap('#start');await expectMode('ski');
+  await p.tap('#mapToggle');await p.tap('#start');await expectMode('ski');
   await p.tap('#pause');await p.tap('#resume');
   await p.tap('#miniButton');await expectMode('route');
   await p.tap('#continueRun');await expectMode('ski');
@@ -335,7 +345,7 @@ try{
       [...el.children].every(btn=>btn.scrollWidth<=btn.clientWidth)), 'Sport row overflow at '+width);
   }
   for(const sport of ['flight','speed','board']){
-    await p.tap('[data-sport='+sport+']');await p.tap('#start');await expectMode('ski');
+    await p.tap('[data-sport='+sport+']');await p.tap('#mapToggle');await p.tap('#start');await expectMode('ski');
     if(sport==='speed'){
       await p.tap('[data-key=KeyW]');
       await p.waitForFunction(()=>parseInt(document.querySelector('#length').innerText)>1);

@@ -6,7 +6,7 @@ One engine, four sports. Pick a mountain at build time. The game runs offline in
 
 | Responsibility | Source |
 | --- | --- |
-| Setup, pause, map and input | [template](../src/app/template.html), [styles](../src/app/style.css), [planner](../src/app/map.js), [controls](../src/app/controls.js) |
+| Setup, pause, map and input | [template](../src/app/template.html), [styles](../src/app/style.css), [planner](../src/app/map.js), [starting direction](../src/world/start-heading.js), [controls](../src/app/controls.js) |
 | Activity state and transitions | [main loop](../src/app/main.js), [run](../src/physics/run.js), [flight](../src/physics/flight.js), [speed flying](../src/physics/speed.js), [landing](../src/physics/landing.js) |
 | Ground and collisions | [terrain](../src/world/terrain.js), [physics](../src/physics/physics.js), [collision](../src/physics/collision.js) |
 | Camera, world and atmosphere | [view](../src/rendering/view.js), [chase](../src/rendering/chase.js), [summit](../src/app/summit.js), [landscape](../src/rendering/landscape.js), [light](../src/rendering/daylight.js) |

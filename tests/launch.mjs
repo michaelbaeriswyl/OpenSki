@@ -191,6 +191,7 @@ try {
   for (const sport of ['ski','board','flight','speed']) {
     await page.click('[data-sport='+sport+']');
     assert.equal(await page.getAttribute('[data-sport='+sport+']','aria-pressed'),'true');
+    await page.getByRole('button',{name:'Ride Solo',exact:true}).click();
     await page.click('#start');
     await page.waitForSelector('body[data-mode=ski] #pause');
     console.log('Started', sport);
