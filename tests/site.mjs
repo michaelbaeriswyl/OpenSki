@@ -87,6 +87,11 @@ try{
   assert.equal(await page.getAttribute('#mapToggle','aria-expanded'),'false');
   await page.locator('#creditsButton').waitFor({state:'visible'});
   assert.ok(await credit.isHidden());
+  // Portrait mode must render the whole mountain view behind the start menu.
+  await page.setViewportSize({width:682,height:822});
+  await page.waitForFunction(()=>document.querySelector('#mountain.live')?.width===innerWidth);
+  const view=await page.locator('#mountain').evaluate(c=>[c.clientWidth,c.clientHeight,c.width,c.height]);
+  assert.deepEqual(view,[682,822,682,822],'clipped or stretched summit view');
   assert.deepEqual(remote.sort(),pages?assets.filter(file=>file.endsWith('.bin')).map(file=>'https://openski.test/media/'+file).sort():[]);
   assert.deepEqual(errors,[]);
   console.log('Packaged game loaded, opened the map, launched and paused offline.');
