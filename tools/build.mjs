@@ -1,3 +1,4 @@
+import {prepareRuns} from '../src/world/approach.js';
 import {resolve} from 'node:path';
 import {readPack,usesOSM} from './pack.mjs';
 import {createHash} from 'node:crypto';
@@ -26,11 +27,29 @@ const layers=mountainLayers(pack);
 const elevations = {
   name: 'mountain-layers',
   setup(builder) {
-    builder.onLoad({filter: /[\\/](height|horizon|water|trees)\.gz$/}, ({path}) => {
-      const layer=layers.find(layer=>path===resolve(layer.path));
-      if (!layer) return;
-      if (!counts) return {contents:layer.bytes,loader:'binary'};
-      return {contents:JSON.stringify(layer.request),loader:'json'};
+    // Resolve terrain and art through the same digest-pinned loader.
+    builder.onResolve({filter:/^#layer\//},({path})=>({path:resolve('src/world',path.slice(7)+'.gz')}));
+    builder.onLoad({filter:/\.gz$/},({path})=>{
+      const layer=layers.find(item=>path===resolve(item.path??'src/world/'+item.name+'.gz'));
+      if(!layer)return;
+      return counts?{contents:JSON.stringify(layer.request),loader:'json'}:{contents:layer.bytes,loader:'binary'};
+    });
+    builder.onLoad({filter:/[\\/]world[\\/]scenery\.js$/},()=>({contents:
+      "export {default as structures} from '#layer/structures';"+
+      "export {default as lighting} from '#layer/lighting';"}));
+    // The download links already hold the exact UTF-8 source bytes.
+    // Avoid a second copy of these vectors inside the game script.
+    builder.onLoad({filter:/[\\/]mountains[\\/][^\\/]+[\\/](roads|pistes)\.json$/},({path})=>{
+      const id=path.endsWith('roads.json')?'roadData':'pisteData';
+      return {contents:"const encoded=document.getElementById('"+id+"').getAttribute('href').split(',')[1];"+
+        "const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0));"+
+        "export default JSON.parse(new TextDecoder().decode(bytes));"};
+    });
+    // Trim once at build time so menu setup doesn't have to parse every roof.
+    builder.onLoad({filter:/[\\/]world[\\/]runs\.js$/},()=>{
+      const {runs}=JSON.parse(read(pack.layers.pistes.path));
+      const pistes=prepareRuns(runs,JSON.parse(read(pack.layers.features.path)));
+      return {contents:'export const preparedRuns=()=>'+JSON.stringify(pistes)};
     });
   }
 };

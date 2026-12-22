@@ -23,7 +23,7 @@ export function decodeHeights(deltas,heightOffset=0){
   }
   return dem;
 }
-export function terrain(deltas,horizon,water,canopy,features){
+export function terrain(deltas,horizon,water,canopy,features,prepare){
   const dem=decodeHeights(deltas,mountain.heightOffset);
   function far(x,z){
     const a=clamp((x+27000)/50,0,1199.999),b=clamp((z+27000)/50,0,1199.999);
@@ -101,6 +101,7 @@ export function terrain(deltas,horizon,water,canopy,features){
   // shading, tree exclusion and firmer contact underfoot.
   const sweep=collider(huts,poles,trees,null,height,hutsAt);
   const land={streets,packed:(x,z)=>lake(x,z)?1:packedAt(groom,x,z),height,far,slope,lake,trees,scatter,canopy,obstacle,buildings,lifts,roofs,groom,dem,water,sweep};
+  prepare?.(land);
   land.guides=courseGuides(land);
   return land;
 }

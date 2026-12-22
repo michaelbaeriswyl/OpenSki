@@ -16,13 +16,13 @@ export function sceneryClock(){
   };
 }
 
-export function objects(scene,land,profile,sky,horizon,surface){
+export function objects(scene,land,profile,sky,horizon,surface,terrain){
   const light=surface?.field&&propLight(surface);
   const guides=markers(scene,land,light),towers=lifts(scene,land,sky,horizon,light);
-  const forest=firs(scene,land,profile,sky,horizon),houses=chalets(scene,land,sky,light);
-  return (x,z,frustum,camera,state,seconds=state?.t)=>{
+  const forest=firs(scene,land,profile,sky,horizon),houses=chalets(scene,land,sky,light,terrain);
+  return (x,z,frustum,camera,state,seconds=state?.t,rider)=>{
     const changed=guides(x,z,state);
-    towers(x,z);forest(frustum,camera,seconds);houses(camera.x,camera.z,frustum);
+    towers(x,z);forest(frustum,camera,seconds,rider);houses(camera.x,camera.z,frustum);
     return changed;
   };
 }

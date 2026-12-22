@@ -76,7 +76,7 @@ export function canopyMaterial(sunGLSL,controls){
       #include <begin_vertex>
       clothUV=uv;
       transformed.y-=pow(uv.y,4.)*(.22*brakes.x+.34*max(0.,uv.x*brakes.y));`);
-    shader.fragmentShader='varying vec2 clothUV;\n'+shader.fragmentShader
+    shader.fragmentShader='varying vec2 clothUV; uniform vec2 brakes; uniform float edCanopyShade;\n'+shader.fragmentShader
       .replace('#include <color_fragment>',`
         float u=abs(clothUV.x),t=clothUV.y;
         float cell=fract(20.*clothUV.x);
@@ -109,6 +109,46 @@ export function canopyMaterial(sunGLSL,controls){
         float puckering=.038*sin(109.*t+7.*sin(6.28*cell))*(1.-arcLight);
         outgoingLight*=.40+.36*arcLight-.14*seam+puckering;
         outgoingLight+=silk*vec3(.24,.143,.069)*through*arcLight;
+
+#ifdef WING_SHADOWS
+  float clothMix=edCanopyShade*inflation*smoothstep(0.,.052,worldKey.y);
+  if(clothMix>0.){
+    // Transform the sun into the current banking and pitching wing.
+    vec3 localKey=normalize(worldKey*mat3(wingFrame));
+    float angle=clothUV.x*1.025;
+    vec2 tangent=vec2(6.19*cos(angle),-5.47*sin(angle));
+    float spacing=length(tangent)*.05125;
+    tangent=normalize(tangent);
+    float across=dot(localKey.xy,tangent);
+    float u2=u*u,u4=u2*u2;
+    float chord=2.81*(1.-.48*u2-.33*u4*u4);
+    float drag=.22*brakes.x+.34*max(0.,clothUV.x*brakes.y);
+    float slope=.092-.176*cos(3.14159*t)+4.*drag*t*t*t/chord;
+    vec3 arch=normalize(vec3(-tangent.y,tangent.x,slope));
+    float exposureArc=dot(localKey,arch);
+    // Project the bulging chamber up-sun onto the fabric at each rib.
+    // Fade the penumbra below a few pixels per cell.
+    float resolved=1.-smoothstep(.10,.42,fwidth(20.*clothUV.x));
+    float toCrest=fract(1.-sign(across)*(cell-.5));
+    float heightLoss=.025*chord*pow(max(0.,sin(3.14159*t)),.55)*(1.-arcLight);
+    float clearance=abs(exposureArc)*toCrest*spacing-heightLoss*abs(across);
+    float foldShadow=resolved*smoothstep(.08,.46,abs(across))*
+      (1.-smoothstep(-.020,.020,clearance))*smoothstep(.0,.18,1.-arcLight);
+    // Thin fabric transmits some sun. The partitions inside the inflated
+    // cells absorb more of it as the path across the span gets longer.
+    float openness=smoothstep(-.28,.65,exposureArc);
+    float side=dot(normal,lightDir);
+    float path=abs(across)*chord*(.055+.13*(1.-t))/(spacing*(.21+abs(exposureArc)));
+    float transmission=max(0.,-side)*(.29+.52*openness)/(1.+.32*path);
+    float lightAccess=directSun*(1.-.56*foldShadow);
+    vec3 skyFill=mix(vec3(.29,.33,.405),vec3(.45,.48,.53),openness*directSun);
+    vec3 keyTint=mix(vec3(1.,.62,.37),vec3(1.,.97,.91),smoothstep(.035,.38,worldKey.y));
+    vec3 direct=keyTint*lightAccess*(.10*openness+1.08*max(0.,side)+transmission);
+    float quilt=.71+.29*arcLight-.13*seam+puckering;
+    vec3 cloth=diffuseColor.rgb*(skyFill+direct)*quilt+reflectedLight.directSpecular*(1.-foldShadow);
+    outgoingLight=mix(outgoingLight,cloth,clothMix);
+  }
+#endif
         #include <opaque_fragment>`);
   };
   return mat;
@@ -288,7 +328,8 @@ export function makeWing(mount,bind=()=>{},sunGLSL='normalize(vec3(-1.,.16,-.5))
     pilotFrame(pilot,s,stand,gait);
     // Bring the head above the shoulders only after the landing dip.
     // Reset the cached helmet position each time the wing deploys.
-    head.position.set(0,.649+.039*slack,-.086+.051*slack);
+    if(body.userData.down)head.position.set(0,.646+.022*slack,-.042+.017*slack);
+    else head.position.set(0,.649+.039*slack,-.086+.051*slack);
     head.rotation.set(-.061+.047*sin(s.t*2.43),-.38*s.edge,.077*s.edge);
     body.rotation.set(0,0,0);
     if(w)head.rotation.set(-.045,head.rotation.y*released,head.rotation.z*released);

@@ -193,7 +193,14 @@ export function makeBoard(mount,bind,sunGLSL,land){
         knee.position.copy(hinge(ankle,hip,boot.quaternion,.425,bend,fall));
         align(shin,ankle,knee.position);align(thigh,knee.position,hip);
       }else solve(ankle,hip,bend,.425,knee,shin,thigh);
-      const sh=shoulder.position.copy(V(side*.216,.397,0).applyQuaternion(body.quaternion).add(body.position));
+      // The fitted pants face local -Z. Face their knee panels across
+      // the board with the hips, keeping each joint on its original axis.
+      if(body.userData.down){
+        shin.rotateY(-Math.PI/2);
+        thigh.rotateY(-Math.PI/2);
+      }
+      const shoulderWidth=body.userData.down?.194+body.userData.shoulderEase:.216;
+      const sh=shoulder.position.copy(V(side*shoulderWidth,body.userData.down?.374:.397,0).applyQuaternion(body.quaternion).add(body.position));
       // The left hand leads the nose. Drop the trailing hand on toe
       // edge, reach through the front knee on heels, open up in the air.
       const span=.33+.15*fly+.065*brake-.08*tuck-.052*side;
@@ -301,8 +308,11 @@ export function makeBoard(mount,bind,sunGLSL,land){
     // Stay tall on the flat base. A pump gets most of its vertical
     // travel from compression so the extension never locks a knee.
     const rise=(.033-.006*T.MathUtils.smoothstep(s.v,0,9))*(1-Math.abs(cycle))*(1-(fall?.drop??0));
+    // Ease into the leading knee, even when starting on an edge.
+    const pressureShift=abs(edge)*T.MathUtils.smoothstep(s.t??0,0,.48)*T.MathUtils.smoothstep(s.v,4,10)*
+      (1-fly)*(1-tuck)*(1-brake)*(1-(s.guard||0));
     body.position.set(-.052-.035*brake+.041*edge,.936+rise-.105*crouch-.049*cycle-.091*dip,
-      -.038-.02*tuck-.046*cycle+.053*brake+.019*dip-.073*reachForward);
+      -.038-.02*tuck-.046*cycle+.053*brake+.019*dip-.073*reachForward-.022*pressureShift);
     body.position.y+=.04*(s.jumpStretch||0)-.105*(s.jumpLoad||0);
     body.position.z+=.035*(s.jumpLoad||0);
     const soak=landingFlex(s,s.air&&s.air<1.5?land?.slope?.(s.x,s.z,1):null);

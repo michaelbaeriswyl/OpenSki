@@ -14,7 +14,7 @@ for (const name of ['layer-1.webp', 'layer-2.webp', 'layer-3.webp', 'rise.webp',
   'ski.jpg', 'flight.jpg', 'speed.jpg', 'board.jpg', 'schwarzsee.mp4'])
   files.set('media/' + name, 'website/media/' + name);
 files.set('media/sunset.jpg', 'src/app/assets/sunset.jpg');
-for (const name of ['summit.jpg','height.bin','horizon.bin','water.bin','trees.bin'])
+for (const name of ['summit.jpg','height.bin','spruce.bin','fabric.bin','structures.bin','lighting.bin','horizon.bin','water.bin','trees.bin'])
   files.set('media/' + name, 'pages-dist/media/' + name);
 for (const name of ['roads.json', 'pistes.json', 'NOTICES.md', 'LICENSE', 'LEAFLET-LICENSE.txt', 'THREE-LICENSE.txt'])
   files.set(name, 'pages-dist/' + name);

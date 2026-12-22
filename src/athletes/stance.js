@@ -1,22 +1,15 @@
+import {absorption} from './absorption.js';
 import {crossSupport} from './base-contact.js';
 import * as T from 'three';
-import {skiProfile,flexWeight} from './ski-profile.js';
+import {twin,directional} from './ski-profile.js';
 import {clamp} from '../world/terrain.js';
 
 const {sin,cos,atan,max,min,abs}=Math;
-// Balance on a coarse sample. Seat every rendered station on the last pass.
-function profileSamples(count){
-  return Array.from({length:count+1},(_,i)=>{
-    const profile=skiProfile(i/count);
-    return {...profile,weight:flexWeight(profile.z)};
-  });
-}
-const base=profileSamples(32),stations=profileSamples(80);
 const vec=()=>new T.Vector3();
 
 // In the skier's horizontal heading frame, find the snow surface under the
 // entire bent ski. Separate contacts fore and aft of the boot to balance it.
-function supportHeights(height,centre,rotation,bend,final=false){
+function supportHeights(height,centre,rotation,bend,{base,stations},final=false){
   const p=vec(),width=vec().set(1,0,0).applyQuaternion(rotation);
   let front=-Infinity,rear=-Infinity,boot=-Infinity;
   for(const point of final?stations:base){
@@ -34,7 +27,7 @@ function supportHeights(height,centre,rotation,bend,final=false){
   return {front,rear,boot,lift:max(front,rear)+.001};
 }
 
-function support(height,centre,edge,load,yaw,level){
+function support(height,centre,edge,load,yaw,level,shape){
   const {x,z}=centre;
   // Resolve each ski on its own axis before fitting the base to the snow.
   // Rotating an already-fitted ski can bury the shovel on a traverse.
@@ -55,7 +48,7 @@ function support(height,centre,edge,load,yaw,level){
     const slope=atan(across*cos(pitch));
     const bank=slope-level*clamp(slope,-.68,.68)-.53*edge;
     rotation.setFromEuler(angles.set(pitch,yaw,bank,'YXZ'));
-    const {front,rear,boot,lift}=supportHeights(height,centre,rotation,bend,pass===2);
+    const {front,rear,boot,lift}=supportHeights(height,centre,rotation,bend,shape,pass===2);
     centre.y=lift;
     if(pass===2)break;
     pitch=clamp(pitch+atan((front-rear)*cos(pitch)/1.45),-1.48,1.48);
@@ -80,7 +73,8 @@ function fitFoot(height,torso,side,edge,air,release,wedge,halfTrack,level,slide,
   // steep cross-slopes where projected boot spacing leaves less clearance.
   const yaw=side*min(.17*wedge,max(0,(side*origin.x-.11)/1.07))+.105*slide;
   const bank=edge*(1-.64*wedge)-side*.27*wedge;
-  const foot=support(height,origin.clone(),bank,1-.5*side*edge,yaw,level);
+  const shape=s.sport==='speed'?directional:twin;
+  const foot=support(height,origin.clone(),bank,1-.5*side*edge,yaw,level,shape);
   const {position,rotation}=foot;
   if(air>0){
     // Release the binding from the terrain fit. Recheck the final rotated
@@ -110,7 +104,7 @@ function fitFoot(height,torso,side,edge,air,release,wedge,halfTrack,level,slide,
     }
     position.lerp(free,release);
     foot.bend*=1-release;
-    const {lift}=supportHeights(height,position,rotation,foot.bend,true);
+    const {lift}=supportHeights(height,position,rotation,foot.bend,shape,true);
     position.y=max(position.y,lift-air);
   }
   const inverse=torso.clone().invert();
@@ -123,7 +117,7 @@ function fitFoot(height,torso,side,edge,air,release,wedge,halfTrack,level,slide,
 }
 
 export function makeStance(land){
-  let lean,pitch,roll,compression,width,grounded;
+  let lean,pitch,roll,compression,width,grounded,absorb;
   return (s,dt,restingPoles=false)=>{
     const {heading,x,y,z,air}=s,c=cos(heading),d=sin(heading);
     // No high-speed lean while stepping through a stationary turn.
@@ -176,6 +170,13 @@ export function makeStance(land){
     // Let the torso settle over the new edge after the feet change sides.
     // Leave the ski fit and steering on the current physical edge.
     lean=T.MathUtils.lerp(lean??edge,edge,dt&&s.t>0&&!s.fall?1-Math.exp(-dt*7):1);
-    return {gx,gz,lean,pitch:tilt,roll,grounded,feet,compression,down,cross,halfTrack,edge,brace,height:s.pivot||restingPoles||s.pole?height:undefined};
+    // Limit abrupt changes at lips where support can vanish in one tick.
+    // Small rollers stay in phase with the snow, even in a tuck.
+    const targetFlex=absorption(s,height);
+    const travel=1.8*dt;
+    // Release residual travel over several ticks when a fall begins.
+    absorb=dt>0&&s.t>0&&s.sport==='ski'&&absorb!==undefined
+      ?clamp(targetFlex,absorb-travel,absorb+travel):targetFlex;
+    return {absorb,gx,gz,lean,pitch:tilt,roll,grounded,feet,compression,down,cross,halfTrack,edge,brace,height:s.pivot||restingPoles||s.pole?height:undefined};
   };
 }

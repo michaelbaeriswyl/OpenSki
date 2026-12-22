@@ -1,3 +1,4 @@
+import {snowBankMask} from './ridge-detail.js';
 import {roadUV} from '../world/roads.js';
 import {feather,pisteGrid} from '../world/pistes.js';
 
@@ -28,6 +29,7 @@ export const rockCover=`
         rock=mix(rock,smoothstep(.20,.89,rock+.56*facet),stoneFade);
       }
       #endif
+      ${snowBankMask}
       // Snow settles on sheltered forest banks. Exposed cliffs retain
       // the original slate. Use the same mask when clipping tracks.
       #ifndef BARE_BANKS
@@ -78,11 +80,12 @@ export function snowContact(land,surface){
     snow:(x,z)=>holdsSnow(land,x,z),
     packed:(x,z)=>land.packed(x,z),
     clip(shader){
-      for(const key of ['grain','field','groom','streets','lakeMask'])shader.uniforms[key]=surface.uniforms[key];
+      for(const key of ['edCliffRock','edCliffStart','edCliffSoft','grain','field','groom','streets','lakeMask'])shader.uniforms[key]=surface.uniforms[key];
       shader.vertexShader='varying vec3 trailPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
         '#include <begin_vertex>\ntrailPoint=position;');
       shader.fragmentShader=`
         varying vec3 trailPoint;
+        uniform float edCliffRock,edCliffStart,edCliffSoft;
         uniform sampler2D grain,field,groom,streets,lakeMask;
         float noise(vec2 q){return texture2D(grain,q/256.).r-.5;}
       `+shader.fragmentShader.replace('#include <color_fragment>',`

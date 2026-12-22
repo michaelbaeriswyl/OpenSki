@@ -1,3 +1,5 @@
+import {forestFill} from '../rendering/forest-fill.js';
+import {settings} from '../rendering/look.js';
 import {defaultDate,defaultHour} from '../rendering/daylight.js';
 import {summitPreview} from './summit.js';
 import {alpineAir} from '../physics/air.js';
@@ -19,7 +21,8 @@ import {sound} from './sound.js';
 import {count} from './count.js';
 
 function timeLabel(hour){
-  return String(Math.floor(hour)).padStart(2,'0')+(hour%1?':30':':00');
+  const minutes=Math.round(hour*60);
+  return String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
 }
 function error(e){
   document.body.dataset.mode='loading';
@@ -53,7 +56,9 @@ async function init(cache){
   }
   el('creditsButton').onclick=()=>showAbout();
   el('makeMountain').onclick=()=>showAbout(true);
-  const land=await load(cache),mapImage=relief(land),fx=sound(land);
+  const land=await load(cache,world=>forestFill(world,settings.forestFill));
+  land.crownWidth=settings.crownWidth;
+  const mapImage=relief(land),fx=sound(land);
   const inputs=controls(),clock=frameClock(),budget=renderBudget(),ctx=el('mini').getContext('2d');
   const alpine=new URLSearchParams(location.search).get("look")==="alpine";
   let sport,mode,drop,area,draw,s,points=[];
@@ -91,7 +96,7 @@ async function init(cache){
     el('jackets').append(input);
   }
   const preview=summitPreview(land,fx,(state,frame)=>{
-    draw??=view(land,el('mountain'),alpine);
+    draw??=view(land,el('mountain'),alpine,undefined,hour.valueAsNumber);
     draw({...state,date:defaultDate},0,2,frame);
   });
   set('map');
@@ -134,7 +139,7 @@ async function init(cache){
   const plannerUI=planner(land,mapImage,(point,region,activity)=>{
     sport=activity;drop=point;area=region;
     try{
-      draw??=view(land,el('mountain'),alpine);
+      draw??=view(land,el('mountain'),alpine,undefined,hour.valueAsNumber);
       go();
     }catch(e){error(e)}
   });
@@ -147,9 +152,17 @@ async function init(cache){
     marks.moveTo(168*Math.sin(angle),-168*Math.cos(angle));
     marks.lineTo(length*Math.sin(angle),-length*Math.cos(angle));
   }
+  // The planner needs the full point list. The live minimap can
+  // retain the same path and append just the newest segment.
+  let routeInk;
+  function addPoint(){
+    routeInk.lineTo(s.x,s.z);
+    points.push([s.x,s.z]);
+  }
   function go(){
     delete document.body.dataset.walk;
     preview.unlock();fx.unlock();s=spawn();setControls();points=[[s.x,s.z]];
+    routeInk=new Path2D();routeInk.moveTo(s.x,s.z);
     set('ski');budget();draw(s);hud();
     if(COUNT_RUNS)count(sport);
     // Do not advance the new run by the time spent compiling shaders.
@@ -174,6 +187,10 @@ async function init(cache){
     if(mode==='route')plannerUI.closeRoute();
     set('map');plannerUI.home(points);preview.enter();
   }
+  function reading(id,value){
+    const label=el(id);
+    if(label.textContent!==value)label.textContent=value;
+  }
   function hud(){
     if(s.walk){
       const phase=!s.walk.anchor?'landing':s.walk.onFoot?'walking':'ready';
@@ -190,11 +207,11 @@ async function init(cache){
       const action=s.air?'Descend':'Jump';
       if(jumpButton.textContent!==action)jumpButton.textContent=action;
     }
-    el('speed').textContent=Math.round(3.6*s.v);
-    el('down').textContent=Math.round(s.walk?.travel??(sport==='flight'?s.air:s.descent))+' m';
-    el('length').textContent=Math.round(s.travel)+' m';
+    reading('speed',String(Math.round(3.6*s.v)));
+    reading('down',Math.round(s.walk?.travel??(sport==='flight'?s.air:s.descent))+' m');
+    reading('length',Math.round(s.travel)+' m');
     const [x,z]=points.at(-1);
-    if(!s.walk&&(Math.hypot(x-s.x,z-s.z)>4||s.end))points.push([s.x,s.z]);
+    if(!s.walk&&(Math.hypot(x-s.x,z-s.z)>4||s.end))addPoint();
     const label=compass(s.heading);
     if(miniButton.ariaDescription!==label)miniButton.ariaDescription=label;
     ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,360,360);
@@ -206,7 +223,7 @@ async function init(cache){
     ctx.drawImage(mapImage,0,0,6000,6000);
     ctx.globalAlpha=1;ctx.lineWidth=6;ctx.strokeStyle='#ffffffbf';
     ctx.strokeRect(area[0],area[1],area[2]-area[0],area[3]-area[1]);
-    ctx.beginPath();for(const p of points)ctx.lineTo(...p);ctx.strokeStyle='#dc3619';ctx.stroke();
+    ctx.strokeStyle='#dc3619';ctx.stroke(routeInk);
     ctx.restore();
     ctx.strokeStyle='#ffffffb3';ctx.lineWidth=3;ctx.stroke(marks);
     // Rotate the four points with the map while keeping letters upright.
@@ -259,8 +276,26 @@ async function init(cache){
     if(press.has(0))padJump=padDescend=true;
     if(!pad.action)padDescend=false;
   }
+  // Rebuild from a clean page after GPU loss. Restoring WebGL alone
+  // does not restore the contents of our cached shadow and snow maps.
+  let lost=false;
+  el('mountain').addEventListener('webglcontextlost',event=>{
+    event.preventDefault();
+    lost=true;
+    set('loading');
+    if(about.open)about.close();
+    el('loading').classList.add('failed');
+    el('message').textContent='Graphics interrupted. Reload to start a new run.';
+    const reload=document.createElement('button');
+    reload.textContent='Reload game';
+    reload.onclick=()=>location.reload();
+    el('loading').append(reload);
+    reload.focus();
+  },{once:true});
   function frame(now){
+    if(lost)return;
     requestAnimationFrame(frame);
+    if(document.hidden)return;
     const before=mode,pad=poll();
     controller(pad);
     if(before!==mode)return;
@@ -282,7 +317,7 @@ async function init(cache){
         // Ground contact starts a runout for either grade of landing.
         // Only stepLanding decides which outcomes permit a walk.
         if(walk||s.end)stepLanding(land,area,s,1/120,input);
-        if(!walk&&s.walk)points.push([s.x,s.z]);
+        if(!walk&&s.walk)addPoint();
         if(!ready&&s.walk?.anchor){resetTouch();inputs.reset();resetPad()}
       }else if(sport==='speed')stepSpeed(land,area,s,input,1/120);
       else stepRun(land,area,s,input,1/120);
@@ -343,7 +378,7 @@ async function init(cache){
   document.addEventListener('visibilitychange',()=>{if(document.hidden)interrupt()});
   // During play the next animation frame resizes with the interpolated
   // pose. Drawing the raw state here can rewind the trail on that frame.
-  window.addEventListener('resize',()=>{if(draw&&mode!=='map'&&mode!=='ski')draw(s)});
+  window.addEventListener('resize',()=>{if(!lost&&s&&draw&&mode!=='map'&&mode!=='ski')draw(s)});
   requestAnimationFrame(frame);
   if(COUNT_RUNS)count('play');
 }

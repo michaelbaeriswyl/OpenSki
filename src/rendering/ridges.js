@@ -1,3 +1,4 @@
+import {refitNormals} from './indexed-normals.js';
 import * as T from 'three';
 
 // A fixed binary triangle mesh at survey resolution on sharp ridges.
@@ -10,21 +11,26 @@ function coord(k,l){return origin+k*50+Number(Math.max(Math.abs(k-600),Math.abs(
 export function ridgeSplits(height){
   const split=new Uint8Array(N*N),elev=new Float32Array(N*N);
   for(let j=0;j<N;j++)for(let i=0;i<N;i++)elev[j*N+i]=height(coord(i,j),coord(j,i));
+  // Resolve broad shoulders first. Spend the remaining detail on high
+  // ridges where small errors can change the skyline.
+  function tolerance(r,k,s){
+    const heightFactor=Math.min(1.14,Math.max(.78,1.70-elev[k]*.0005));
+    return (6+.03*r)*(s===2 ? .72 : 1.14)*heightFactor;
+  }
   for(const s of [1,2]){
     for(let j=0;j<N;j+=s)for(let i=0;i<N;i+=s){
       if(!((i^j)&s))continue;
       const k=j*N+i,axis=i&s?1:N;
       const r=Math.max(Math.abs(i-600),Math.abs(j-600));
-      const tolerance=6+.03*r;
-      if(r===180||Math.abs(elev[k]-(elev[k-axis*s]+elev[k+axis*s])*.5)>tolerance||
+      if(r===180||Math.abs(elev[k]-(elev[k-axis*s]+elev[k+axis*s])*.5)>tolerance(r,k,s)||
         (s>1&&(split[k-1-N]||split[k-1+N]||split[k+1-N]||split[k+1+N])))split[k]=1;
     }
     for(let j=s;j<N;j+=2*s)for(let i=s;i<N;i+=2*s){
       const k=j*N+i;
       const diag=s===2||((i^j)&2)?N-1:N+1;
-      const tolerance=6+.03*Math.max(Math.abs(i-600),Math.abs(j-600));
+      const r=Math.max(Math.abs(i-600),Math.abs(j-600));
       if(split[k-s]||split[k+s]||split[k-s*N]||split[k+s*N]||
-        Math.abs(elev[k]-(elev[k+s*diag]+elev[k-s*diag])*.5)>tolerance)split[k]=1;
+        Math.abs(elev[k]-(elev[k+s*diag]+elev[k-s*diag])*.5)>tolerance(r,k,s))split[k]=1;
     }
   }
   return {split,elev};
@@ -65,7 +71,7 @@ export function ridgeTile(i,j,{split,elev}){
   const geo=new T.BufferGeometry();
   geo.setAttribute('position',new T.Float32BufferAttribute(positions,3));
   geo.setIndex(new T.Uint32BufferAttribute(indices,1));
-  geo.computeVertexNormals();
+  refitNormals(geo);
   return {geo,parts};
 }
 
@@ -102,7 +108,9 @@ export function ridgeLight({elev},direction){
         const a=u-drift,b=Math.floor(a);
         const incoming=a<0||a>N-1?0:prev[b]+(prev[Math.min(b+1,N-1)]-prev[b])*(a-b)-fall;
         next[u]=Math.max(elev[k],incoming);
-        data[4*k+2]=9*(incoming-elev[k]);
+        // Encode occlusion before texture filtering so a deep shadow on
+        // one side of a ridge cannot spill across an entire 50 m cell.
+        data[4*k+2]=155*(incoming-elev[k]);
       }
       [prev,next]=[next,prev];
     }

@@ -12,13 +12,13 @@ const icons = [...readFileSync('website/index.html','utf8').matchAll(/<img src="
 assert.equal(new Set(icons).size, 4);
 const expected = ['index.html','about.html','play.html','site.css','site.js','_headers','LICENSE','NOTICES.md',
   'LEAFLET-LICENSE.txt','THREE-LICENSE.txt','pistes.json','roads.json','media',
-  ...['height.bin','horizon.bin','trees.bin','water.bin','summit.jpg','sunset.jpg','board.jpg','ski.jpg','flight.jpg','speed.jpg','layer-1.webp', 'layer-2.webp', 'layer-3.webp', 'rise.webp', 'routes.js',
+  ...['height.bin','spruce.bin','fabric.bin','structures.bin','lighting.bin','horizon.bin','trees.bin','water.bin','summit.jpg','sunset.jpg','board.jpg','ski.jpg','flight.jpg','speed.jpg','layer-1.webp', 'layer-2.webp', 'layer-3.webp', 'rise.webp', 'routes.js',
   ...icons, 'icons.txt','schwarzsee.mp4'].map(name=>'media/'+name)];
 assert.deepEqual(readdirSync(dir,{recursive:true}).sort(), expected.sort());
 assert.ok(readFileSync(dir+'play.html').equals(readFileSync('pages-dist/index.html')));
 const game = readFileSync(dir+'play.html','utf8');
 let total = Buffer.byteLength(game) + readFileSync(dir+'media/summit.jpg').length;
-for (const layer of ['height','horizon','trees','water']) {
+for (const layer of ['spruce','fabric','structures','lighting','height','horizon','trees','water']) {
   const bytes = readFileSync(dir+'media/'+layer+'.bin');
   const hash = createHash('sha256').update(bytes).digest();
   const url = 'media/'+layer+'.bin?v='+hash.toString('hex').slice(0,16);

@@ -26,6 +26,10 @@ Find both texts in `licenses/`, beside the hosted game and inside the standalone
 
 Find both downloads in **About OpenSki**, at the website root and under `mountains/schwarzsee/` in the repo. Keep attribution and access to the matching databases when sharing the game or its images. OpenSki uses no OpenStreetMap tile service.
 
+## Spruce and clothing
+
+The spruce meshes, needle mask and garment profiles in `src/rendering/assets/` are game assets under the [OpenSki license](LICENSE). They were made from original generated artwork and adapted for real-time rendering. The game includes the processed geometry and surface data only. It runs without a model or an external service.
+
 ## Images, video and audio
 
 OpenSki generates the scenery and sound. The game opens with a frame from 13:00. The homepage shows staged in-game stills and four replays at Schwarzsee. The three map illustrations exaggerate height and simplify trees.

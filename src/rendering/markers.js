@@ -1,4 +1,4 @@
-import {receiveSun} from './prop-shade.js';
+import {coatedMetal} from './prop-shade.js';
 import {capCenter,capHeight} from '../world/guides.js';
 import {castStructure} from './structure-shadows.js';
 import * as T from 'three';
@@ -15,7 +15,8 @@ export function markers(scene,land,light){
   const tips=new T.InstancedMesh(cap,material(),poles.length);
   // Shade the same grade colour a little darker in linear light.
   tips.material.color.setScalar(.72);
-  receiveSun(stems,light);receiveSun(tips,light);
+  const profile={capCenter,capHeight};
+  coatedMetal(stems,light,profile);coatedMetal(tips,light,profile);
   castStructure(stems,tips);
   scene.add(stems,tips);
   stems.frustumCulled=tips.frustumCulled=false;

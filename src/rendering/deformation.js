@@ -1,3 +1,53 @@
+function cutSkis(s,base,sink,changed,count,left,top,N){
+  const smooth=t=>t<=0?0:t>=1?1:t*t*(3-2*t)
+  // Width at half depth. Feather across one 6.25 cm sample spacing
+  // so the snow does not catch a different edge at every heading.
+  const radius=(s.skiWidth??17)*.005
+  const shoulder=radius-.034,slope=1/.068
+  const reach=radius+.034
+  for(const {mesh,first,step} of s.bases){
+    if(step!==-4)continue
+    const m=mesh.matrixWorld.elements,p=mesh.geometry.attributes.position
+    // The two ends are taken directly from the posed ski. Sample the
+    // underside along its length so the upturned ends stay uncovered.
+    const front=p.getZ(first),back=p.getZ(0)
+    const x=m[12]-left,z=m[14]-top,dx=m[8],dz=m[10]
+    const norm=1/Math.max(.2,dx*dx+dz*dz)
+    const inv=Math.sqrt(norm)
+    const a=x+front*dx,b=z+front*dz,c=x+(back+.12)*dx,d=z+(back+.12)*dz
+    const x0=Math.max(2,Math.floor((Math.min(a,c)-reach)*16))
+    const z0=Math.max(2,Math.floor((Math.min(b,d)-reach)*16))
+    const x1=Math.min(126,Math.ceil((Math.max(a,c)+reach)*16))
+    const z1=Math.min(126,Math.ceil((Math.max(b,d)+reach)*16))
+    // Visit just the span of the ski on each row instead of scanning
+    // the full bounding box of a diagonal ski.
+    const ratio=Math.abs(dz)>.08?dx/dz:0
+    const half=ratio?16*reach/(inv*Math.abs(dz)):Infinity
+    for(let j=z0;j<=z1;j++){
+     const w=j/16-z,center=16*(x+w*ratio)
+     const lo=Math.max(x0,Math.ceil(center-half)),hi=Math.min(x1,Math.floor(center+half))
+     for(let i=lo;i<=hi;i++){
+      const v=j*N+i,u=i/16-x
+      const along=(u*dx+w*dz)*norm
+      if(along<front||along>back+.12)continue
+      const across=Math.abs(u*dz-w*dx)*inv
+      if(across>=reach)continue
+      const t=Math.min(1,Math.max(0,(back-along)/(back-front)))*first/4
+      const k=Math.floor(t)*4
+      const y=p.getY(k)+(p.getY(Math.min(first,k+4))-p.getY(k))*(t-k/4)
+      const bottom=m[13]+along*m[9]+m[5]*y
+      const envelope=smooth((along-front)/.14)*smooth((back+.12-along)/.23)
+      const width=1-smooth((across-shoulder)*slope)
+      const depth=Math.min(s.skiSink+.035,base[v]-bottom+.022)
+      const amount=sink[v]+envelope*width*(depth-sink[v])
+      if(depth<=0||amount<=sink[v]||amount===0)continue
+      if(!sink[v])changed[count++]=v
+      sink[v]=amount
+     }
+    }
+  }
+  return count
+}
 import {holdsSnow} from './snow-contact.js';
 import * as T from 'three';
 
@@ -161,7 +211,7 @@ export function deformation(scene,material,height,land){
   }
   return function update(path,s,archive=[]){
     center.set(-100,-100);mesh.visible=false;
-    if(s.sport==='flight'||path.length<2)return;
+    if(s.sport==='flight'||(path.length<2&&!s.skiSink))return;
     const x=Math.round((s.x-1)/2)*2+1,z=Math.round((-s.d-1)/2)*2+1;
     if(left!==x-4||top!==z-4)reset(x-4,z-4);
     for(let k=0;k<count;k++){
@@ -206,13 +256,15 @@ export function deformation(scene,material,height,land){
         sink[v]+=blend*(Math.min(sink[v],-s.powder)-sink[v]);
       }
     }
+    for(let k=0;k<count;k++){const v=changed[k];if(sink[v]>0)sink[v]=Math.min(.05,sink[v]*(1+.18*repeats[v]));}
+    if(s.skiSink)count=cutSkis(s,base,sink,changed,count,left,top,N);
     let low=size,high=-1;
     for(let k=0;k<count;k++){
       const v=changed[k],i=v%N,j=(v-i)/N;
       // Fade before the patch boundary, independently of grid snaps.
-      const d=Math.hypot(left+i/16-s.x,top+j/16+s.d);
+      const du=left+i/16-s.x,dv=top+j/16+s.d,d2=du*du+dv*dv;const d=d2>1.65*1.65?Math.sqrt(d2):0;
       // Each separate return compresses a cut up to the saturation limit.
-      if(sink[v]>0)sink[v]=Math.min(.05,sink[v]*(1+.18*repeats[v]));
+
       sink[v]*=1-T.MathUtils.smoothstep(d,1.65,2.45);
       if(sink[v]&&land&&!holdsSnow(land,left+i/16,top+j/16))sink[v]=0;
       if(!sink[v])continue;
@@ -226,7 +278,12 @@ export function deformation(scene,material,height,land){
     for(let k=0;k<count;k++){
       const v=changed[k];
       low=Math.min(low,v);high=Math.max(high,v);
-      normal.setXYZ(v,8*(sink[v-1]-sink[v+1]),2,8*(sink[v-N]-sink[v+N]));
+      const gx=sink[v-1]-sink[v+1],gz=sink[v-N]-sink[v+N];
+      // Keep the physical depth. Limit lighting slopes only around
+      // immersed skis so grid facets do not read as strips of rock.
+      const near=s.skiSink&&Math.abs(v%N-(s.x-left)*16)<23&&Math.abs((v/N|0)-(-s.d-top)*16)<23;
+      const gain=near?8/(1+58*Math.max(Math.abs(gx),Math.abs(gz))):8;
+      normal.setXYZ(v,gain*gx,2,gain*gz);
     }
     normalsChanged(low,high,moved);moved=false;
     stitch();center.set(x,z);mesh.visible=true;

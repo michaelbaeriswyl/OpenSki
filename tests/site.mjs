@@ -15,7 +15,7 @@ try{
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
   page.on('request',r=>{if(/^https?:/.test(r.url()))remote.push(new URL(r.url()).origin+new URL(r.url()).pathname)});
   page.setDefaultTimeout(90000);
-  const assets=['height.bin','horizon.bin','water.bin','trees.bin','summit.jpg'];
+  const assets=['height.bin','spruce.bin','fabric.bin','structures.bin','lighting.bin','horizon.bin','water.bin','trees.bin','summit.jpg'];
   if(pages){
     const files=['index.html','roads.json','pistes.json','NOTICES.md','LICENSE','LEAFLET-LICENSE.txt','THREE-LICENSE.txt','_headers','media'];
     assert.deepEqual(readdirSync('pages-dist/media').sort(),assets.sort());

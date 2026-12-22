@@ -1,7 +1,8 @@
+import {winterTexture,winterCrown} from './winter-spruce.js';
 import {branchPowder} from './branch-powder.js';
 import {powderLightGLSL} from './water.js';
 import {rootRadius,crownScale} from '../world/spruce.js';
-import {threshold,bark} from './detail.js';
+import {bark} from './detail.js';
 import * as T from 'three';
 // Four profiles of pendulous needle sprays. Build dark twigs first so
 // intermittent snow pockets shade the needles immediately beneath them.
@@ -125,9 +126,10 @@ export function crown(random,sideSprays=false){
       // Sheltered sectors retain long sprays. Mix dominant boughs with
       // shorter shoots in the gaps between tiers.
       const exposure=Math.cos(a+f*3.7);
-      const width=(.184-.157*f)*(.67+random()*.58)*(.99+.11*exposure);
+      const width=(.184-.157*f)*(.67+random()*.58)*(.99+.16*exposure)
+        *(1.+.085*Math.sin(Math.PI*f)+.055*Math.sin(3*a+theta));
       const y=level+random()*.038+.014*Math.sin(3*a+j);
-      const drop=width*(.19+random()*.30-.15*f+.065*exposure);
+      const drop=width*(.23+random()*.29-.19*f+.08*exposure);
       const light=.36+.46*f+random()*.29-.14*dx-.08*dz;
       // Pivot where the painted stem meets the trunk. Alternate the
       // inclination so a whole whorl never turns edge-on at once.
@@ -232,7 +234,21 @@ function cardVisibility(mesh,list){
     indices.push(i);
   }
   const matrices=mesh.instanceMatrix,colors=mesh.instanceColor;
-  const frames=matrices.array.slice(),tints=colors.array.slice();
+  // Pack once in bin order so a visibility change copies whole spans.
+  const frames=new Float32Array(matrices.array.length),tints=new Float32Array(colors.array.length);
+  let offset=0;
+  for(const bin of bins.values()){
+    const begin=offset;
+    for(const i of bin.indices){
+      frames.set(matrices.array.subarray(i*16,i*16+16),offset*16);
+      tints.set(colors.array.subarray(i*3,i*3+3),offset*3);
+      offset++;
+    }
+    bin.matrices=frames.subarray(begin*16,offset*16);
+    bin.colors=tints.subarray(begin*3,offset*3);
+    bin.count=offset-begin;
+    bin.indices=null;
+  }
   mesh.frustumCulled=false;
   return (frustum,camera)=>{
     let dirty=false;
@@ -243,9 +259,10 @@ function cardVisibility(mesh,list){
     }
     if(!dirty)return;
     let n=0;
-    for(const b of bins.values())if(b.show)for(const i of b.indices){
-      matrices.array.set(frames.subarray(16*i,16*i+16),16*n);
-      colors.array.set(tints.subarray(3*i,3*i+3),3*n++);
+    for(const b of bins.values())if(b.show){
+      matrices.array.set(b.matrices,16*n);
+      colors.array.set(b.colors,3*n);
+      n+=b.count;
     }
     mesh.count=n;
     for(const attr of [matrices,colors]){
@@ -266,15 +283,51 @@ function firTrunk(){
   return stem;
 }
 
-// Light only the powder shelves. Evaluate once per vertex using the
+// Use the bark's existing bump normals and physical sun reflection.
+// The raised plates catch the light while the dark fissures stay rough.
+function wetBark(sky,horizon){
+  const mat=bark();
+  if(!sky||!horizon)return mat;
+  const fade=mat.onBeforeCompile,key=mat.customProgramCacheKey();
+  mat.customProgramCacheKey=()=>key+'-wet-bark';
+  mat.onBeforeCompile=(shader,renderer)=>{
+    fade.call(mat,shader,renderer);
+    Object.assign(shader.uniforms,{edBarkWet:sky.edBarkWet,barkSun:sky.sun,barkHorizon:horizon});
+    shader.vertexShader=`
+      uniform float edBarkWet;
+      uniform vec3 barkSun;
+      uniform sampler2D barkHorizon;
+      varying vec2 barkLight;
+    `+shader.vertexShader.replace('#include <project_vertex>',`
+      #include <project_vertex>
+      float block=textureLod(barkHorizon,instanceMatrix[3].xz/6000.,0.).r*63.75;
+      float height=max(0.,instanceMatrix[1].y*(position.y+.43/1.05));
+      float wet=edBarkWet*smoothstep(-.04,.09,barkSun.y)*(1.-smoothstep(17.,55.,length(mvPosition.xyz)));
+      barkLight=vec2(wet,wet*(1.-smoothstep(0.,2.5,block-height)));
+    `);
+    shader.fragmentShader='varying vec2 barkLight;\n'+shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+      #include <roughnessmap_fragment>
+      float plate=smoothstep(.018,.16,diffuseColor.r);
+      roughnessFactor=max(.31,roughnessFactor-barkLight.y*(.27+.34*plate));
+      diffuseColor.rgb*=1.-.27*barkLight.x;
+    `).replace('#include <opaque_fragment>',`
+      float edge=1.-saturate(dot(geometryViewDir,normal));
+      outgoingLight+=vec3(.055,.083,.126)*barkLight.x*(.17+.83*plate)*(.10+edge*edge);
+      #include <opaque_fragment>`);
+  };
+  return mat;
+}
+
+// Share sun and sky exposure between needles and snow. Use the
 // mountain horizon (the local horizon would include the stem itself).
-function lightCaps(shader,sky,horizon,near){
-  Object.assign(shader.uniforms,{firSun:sky.sun,firNoon:sky.noon,firHorizon:horizon});
-  shader.vertexShader=powderLightGLSL+`
-    uniform vec3 firSun;
+function lightCrown(shader,sky,horizon,near){
+  Object.assign(shader.uniforms,{edFirFinish:sky.edFirFinish,edFir:sky.edFir,edPine:sky.edPine,firSun:sky.sun,firNoon:sky.noon,firHorizon:horizon,firShelter:sky.skyLoss});
+  const film=near?'varying vec4 wetBough;\n':'';
+  shader.vertexShader=film+powderLightGLSL+`
+    uniform vec3 firSun;uniform float edFir,edPine,edFirFinish;
     uniform float firNoon;
-    uniform sampler2D firHorizon;
-    varying vec3 capLight;
+    uniform sampler2D firHorizon,firShelter;
+    varying vec3 capLight; varying vec4 canopyLight;
   `+shader.vertexShader.replace('#include <project_vertex>',`
     float obstruction=textureLod(firHorizon,centre.xz/6000.,0.).r*63.75;
     // Near stems start .4 m below ground. Cards are centered .45 h
@@ -284,20 +337,111 @@ function lightCaps(shader,sky,horizon,near){
     vec2 side=(mat3(instanceMatrix)*transformed).xz;
     float facing=dot(side,firSun.xz)/max(.01,.19*instanceMatrix[1].y);
     float direct=daylight*smoothstep(-.07,.75,firSun.y+.17*clamp(facing,-1.,1.));
+    // Share the powder's skylight, noon grade and terrain shadow.
+    float blocked=smoothstep(0.,.035,firSun.y)-daylight;
     vec3 snow=powderLight(1.,direct);
-    snow+=vec3(.066,.058,.044)*(1.-smoothstep(.42,.81,snow.g));
-    snow*=1.+(1.-daylight)*(.135+.24*(1.-smoothstep(.04,.155,firSun.y)));
+    snow+=vec3(.044,.042,.033)*(1.-smoothstep(.42,.81,snow.g));
+    snow*=1.+.32*(1.-smoothstep(0.,.035,firSun.y))-.07*blocked;
     snow=mix(snow,snow*vec3(.86,.99,1.06)+vec3(.04,.065,.072),firNoon);
+    snow*=1.-vec3(.272,.248,.217)*blocked;
+    snow*=1.-.113*firNoon*(1.-smoothstep(.83,1.24,snow.g));
     vec3 bright=max(snow-.78,vec3(0.));
     capLight=snow-firNoon*bright*bright/(bright+.19);
+    // The capped branches receive less skylight inside a shaded stand.
+    // Attenuate the material's reflection along with the diffuse return.
+    capLight*=mix(vec3(1.),vec3(1.07,1.,.913),direct);
+    capLight*=1.-blocked*(vec3(.166,.21,.285)+.066*(1.-firNoon));
+    // A branch near the crown or the outer edge sees more sky. Estimate
+    // exposure once per vertex in tree space. Use the same sun as the snow.
+    vec2 radial=side/instanceMatrix[1].y;
+    float radius=length(radial);
+    float level=clamp(height/instanceMatrix[1].y,0.,1.);
+    float projected=dot(radial,firSun.xz);
+    float toward=projected/max(radius,.02);
+    // A distant card spans the entire tree. Use the mean radius of
+    // its branches rather than lighting the full width like a tip.
+    ${near?'':'radius*=.47; projected*=.47;'}
+    float sunAccess=clamp(9.08*radius+level*(2.26-.34*level)-1.5+7.67*projected,0.,.9);
+    float openSky=clamp(6.23*radius+level*(1.07+.26*level)-.81,0.,.9);
+    float aboveSnow=clamp(3.72*radius+level*(.72+.115*level)-.43+2.42*max(.32-level,0.),0.,.9);
+    float beam=daylight*sunAccess*(.46+.54*smoothstep(-.68,.52,toward));
+    // Muted blue spruce in open shade, a warmer needle edge in sun.
+    vec3 ambient=vec3(.194,.238,.26)+vec3(.214,.26,.298)*openSky+vec3(.158,.17,.173)*aboveSnow;
+    vec3 key=mix(vec3(.97,.73,.60),vec3(.57,.57,.48),firNoon);
+    float stand=textureLod(firShelter,centre.xz/6000.,0.).r*(1.-level*.84);
+    vec3 needleLight=ambient*(1.-.64*stand)+beam*key;
+    // A thin spray transmits a little warm light against the sun.
+    vec3 sightLine=centre-cameraPosition;
+    float rangeToTree=length(sightLine);
+    float through=smoothstep(.54,.985,dot(sightLine,firSun)/max(.01,rangeToTree));
+    float transmit=through*daylight*openSky*(.4+.6*sunAccess);
+    needleLight+=vec3(.78,.62,.46)*transmit;
+    float closeTree=1.-smoothstep(130.,550.,rangeToTree);
+    float weight=smoothstep(0.,.055,firSun.y)*closeTree;
+    // Sunlit rims and cooler creases on the snow. Keep the distant
+    // silhouette close to the value of the detailed crown.
+    vec3 shelter=vec3(.67,.72,.80)+.29*openSky+vec3(.15,.11,.075)*beam;
+    shelter+=vec3(.12,.064,.035)*transmit*(1.-.65*firNoon);
+    capLight*=mix(vec3(1.),shelter,weight)*(1.-.36*stand*(1.-beam));
+    ${near?`
+    // Resolve a clear coat on the individual lobes below. A branch's
+    // facing and sky access vary smoothly over the supporting cards.
+    vec3 lookFir=cameraPosition-(instanceMatrix*vec4(transformed,1.)).xyz;
+    lookFir*=inversesqrt(max(.001,dot(lookFir,lookFir)));
+    vec3 halfFir=firSun+lookFir;
+    halfFir*=inversesqrt(max(.001,dot(halfFir,halfFir)));
+    vec3 boughNormal=normalize(vec3(radial.x,.122,radial.y));
+    float rimFir=1.-clamp(dot(boughNormal,lookFir),0.,1.);
+    float slopeFir=dot(boughNormal,halfFir);
+    float sunFilm=daylight*(.12+.88*sunAccess)*(.22+.78*smoothstep(.06,.91,slopeFir));
+    float skyFilm=(.28+.72*openSky)*(.28+.72*rimFir)*(1.-.69*stand);
+    float wetFir=edFirFinish*(1.-smoothstep(29.,82.,rangeToTree))*smoothstep(-.04,.09,firSun.y);
+    // The baked crest tops out at about .72 in linear green.
+    float crest=clamp(.49+.19*halfFir.y-.095*lookFir.y+.055*slopeFir,.43,.695);
+    wetBough=vec4(wetFir,skyFilm,sunFilm,crest);
+    `:''}
+    capLight*=edFir*${near?'1.59':'1.21'};
+    canopyLight=vec4(mix(vec3(1.),needleLight,weight*edPine)*
+        (1.-vec3(.35,.29,.25)*blocked),weight*edPine);
     #include <project_vertex>`);
-  shader.fragmentShader='varying vec3 capLight;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+  shader.fragmentShader=film+'uniform float firNoon; varying vec3 capLight; varying vec4 canopyLight;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
     // Atlas values are linear here. Keep the painted powder relief,
     // green sprays and dark undersides beneath each shelf.
-    float cap=smoothstep(.14,.56,min(diffuseColor.r,diffuseColor.b));
+    float cap=smoothstep(${near?'.165,.39':'.14,.56'},min(diffuseColor.r,diffuseColor.b));
+    float branchTone=diffuseColor.g;
     float relief=clamp(diffuseColor.g,0.,1.)*(${near?'.55+.55':'.805+.38'}*vColor.g);
     #include <color_fragment>
-    diffuseColor.rgb=mix(diffuseColor.rgb,capLight*relief,cap);`);
+    // Subpixel shelves include a mixture of snow and dark needles.
+    // Keep the undersides dark even in a filtered view of the crown.
+    float under=canopyLight.a*(1.-smoothstep(.28,.75,relief));
+    cap*=1.-.81*under;
+    diffuseColor.rgb*=canopyLight.rgb*(1.-.49*under);
+    diffuseColor.rgb=mix(diffuseColor.rgb,capLight*relief,cap);
+    ${near?`
+    // The atlas gradients run from the underside of each snow lip to
+    // its crest. Follow that curvature with a moving, filtered highlight.
+    // Add reflection after the dark needles have absorbed diffuse light.
+    float offsetFir=abs(branchTone-wetBough.w);
+    float band=1.-smoothstep(.018,.137,offsetFir);
+    float core=1.-smoothstep(.005,.047,offsetFir);
+    float tips=smoothstep(.073,.153,branchTone)*(1.-smoothstep(.195,.355,branchTone));
+    float exposed=clamp(.22+.88*vColor.g,.0,1.);
+    vec3 silver=vec3(.54,.74,1.)*wetBough.y;
+    vec3 glint=mix(vec3(1.,.53,.25),vec3(1.,.95,.83),firNoon)*wetBough.z;
+    vec3 pineSpec=tips*(.185*silver+.34*glint);
+    float snowFace=smoothstep(.21,.53,branchTone);
+    // A darkened base and broad cool reflection surround a tighter sun
+    // streak. Compress the reflected light into the remaining headroom.
+    float filmFir=wetBough.x;
+    vec3 coat=filmFir*exposed*snowFace*((.018+.17*band)*silver+
+      (.055+.52*band+2.5*core)*glint);
+    vec3 baseFir=diffuseColor.rgb*(1.-.24*filmFir/(.85+filmFir));
+    vec3 sheen=baseFir+max(vec3(.985)-baseFir,vec3(0.))*coat/(1.+coat);
+    vec3 needles=diffuseColor.rgb*(1.-.11*filmFir)+.44*filmFir*exposed*pineSpec;
+    diffuseColor.rgb=mix(needles,sheen,cap);
+    `:''}
+    float veil=.18*smoothstep(24.,240.,gl_FragCoord.z/gl_FragCoord.w);
+    diffuseColor.rgb=mix(diffuseColor.rgb,capLight*vec3(.53,.65,.78),veil);`);
 }
 
 export function firs(scene,land,profile,sky,horizon){
@@ -306,20 +450,18 @@ export function firs(scene,land,profile,sky,horizon){
   const branch=sprigs(),far=silhouette(branch.image,random);
   if(profile)profile.value=far;
   const {geometry:sprig,map}=cards(far.image,branch.image);
-  const distant=new T.MeshBasicMaterial({name:'fir',map,alphaTest:.25,side:T.DoubleSide});
-  const foliage=new T.MeshBasicMaterial({name:'fir',map:branch,alphaTest:.23,alphaToCoverage:true,side:T.DoubleSide,vertexColors:true});
-  // Give neighboring branches a continuous screen-door fade around the
-  // line of sight. Both ends of each branch use the same coverage.
-  const viewport={value:new T.Vector4()};
+  const distant=new T.MeshBasicMaterial({name:'fir',map,alphaTest:.25,alphaToCoverage:true,side:T.DoubleSide});
+  // Ray from the camera to the rider's chest, in metres. This also works
+  // for off-centre framing, orbit views and an airborne rider.
+  const riderRay={value:new T.Vector4(0,0,0,0)},riderScale={value:1};
+  const foliage=new T.MeshBasicMaterial({name:'fir',map:winterTexture(),alphaTest:.23,alphaToCoverage:true,side:T.DoubleSide,vertexColors:true});
+  // Hand off whole snow shelves to the distant silhouette. Screen-space
+  // dithering creates horizontal holes where the two profiles disagree.
   for(const mat of [distant,foliage]){
-    mat.onBeforeRender=renderer=>renderer.getCurrentViewport(viewport.value);
     mat.onBeforeCompile=(shader,renderer)=>{
       const gl=renderer.getContext();
-      const samples=mat.alphaToCoverage?gl.getParameter(gl.SAMPLES):0;
-      const reject=mat===distant?'screenNoise>=blend*coverage':
-        samples>1?'screenNoise<blend':'screenNoise<blend || screenNoise>=coverage';
-      shader.uniforms.treeViewport=viewport;
-      shader.vertexShader='uniform vec4 treeViewport; flat varying vec2 origin,habit; varying float blend,coverage;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+      const samples=gl.getParameter(gl.SAMPLES);
+      shader.vertexShader='flat varying vec2 habit; varying float blend,coverage;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
         #include <begin_vertex>
         float rangeXZ=distance(instanceMatrix[3].xz,cameraPosition.xz);
         // Match the centre of the crown on cards and full trees. Vary
@@ -331,24 +473,10 @@ export function firs(scene,land,profile,sky,horizon){
         habit=2.*fract(vec2(dot(centre.xz,vec2(.1027,.0593)),dot(centre.xz,vec2(.1741,.0851))))-1.;
         float onset=fract(dot(centre.xz,vec2(.073,.057)))*10.;
         blend=smoothstep(40.+onset,70.+onset,distance(centre,cameraPosition));
-        origin=vec2(0.);
-        if(blend>0.&&blend<1.){
-          vec4 clip=projectionMatrix*(viewMatrix*vec4(centre,1.));
-          origin=treeViewport.xy+treeViewport.zw*(.5+.5*clip.xy/max(.01,clip.w));
-        }
         coverage=1.-smoothstep(1450.,1800.,rangeXZ);`);
-      shader.fragmentShader='flat varying vec2 origin,habit; varying float blend,coverage;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+      shader.fragmentShader='flat varying vec2 habit; varying float blend,coverage;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
         #include <map_fragment>
-        diffuseColor.rgb/=max(${mat===foliage?'.7':'.22'},diffuseColor.a);
-        float screenNoise=${threshold};
-        // Give each crown a shared moving pattern. Continuous offsets
-        // avoid snapping the entire pattern when crossing a pixel.
-        if(blend>0.&&blend<1.){
-          vec2 p=gl_FragCoord.xy-origin;
-          vec2 phase=fract(vec2(dot(p,vec2(.034,-.197)),dot(p,vec2(.061,.145))));
-          screenNoise=fract(dot(p,vec2(.058,.165))+dot(phase*(1.-phase),vec2(1.75,1.5)));
-        }
-        if(${reject})discard;`);
+        diffuseColor.rgb/=max(${mat===foliage?'.24':'.22'},diffuseColor.a);`);
       if(mat===distant){
         // Remap the vertical silhouettes. Keep the overhead tile and
         // the foot of the trunk fixed, including at the atlas seam.
@@ -356,17 +484,22 @@ export function firs(scene,land,profile,sky,horizon){
           vec2 card=vMapUv;
           if(card.y>1./3.){
             float h=card.y*1.5-.5;
-            card.y-=(.01+.055*habit.y)*(1.-h)*smoothstep(.0,.18,h);
+            card.y-=(-.012+.067*habit.y)*(1.-h)*smoothstep(.0,.18,h);
             card.x+=.63*(.43-h)*habit.x*(card.x-.5);
           }
           diffuseColor*=texture2D(map,card);
-          if(abs(card.x-.5)>.5)discard;`);
+          if(abs(card.x-.5)>.5)discard;`).replace('#include <alphatest_fragment>',`
+          float shape=smoothstep(.105,.395,diffuseColor.a);
+          float visibility=coverage*smoothstep(0.,.69,blend);
+          ${samples>1?'diffuseColor.a=shape*visibility; if(diffuseColor.a<.025)discard;':
+            'float priority=.67+.32*clamp(diffuseColor.g,0.,1.); if((diffuseColor.a-.25)*priority < .751*(1.-visibility))discard; diffuseColor.a=1.;'}`);
         shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',`
           vec3 sight=cameraPosition-centre;
           float elevation=sight.y/max(.01,length(sight));
           // The slivers of side foliage form an X at steep angles.
           coverage*=position.y==0.?smoothstep(.28,.85,elevation):1.-smoothstep(.80,.965,elevation);
-          #include <project_vertex>`);
+          #include <project_vertex>
+          if(coverage*blend<.001)gl_Position=vec4(2.,2.,2.,1.);`);
         // Echo the lighter tips and shaded lower whorls of the close
         // geometry. Ease back to the existing distant hillside palette.
         shader.vertexShader=shader.vertexShader.replace('#include <color_vertex>',`
@@ -375,57 +508,64 @@ export function firs(scene,land,profile,sky,horizon){
           vColor.rgb*=mix(vec3(1.),vec3(.92,.98,1.)*(1.075+.95*position.y),relief);`);
       }
       if(mat===foliage){
-        // Soften needle edges when MSAA is available. Divide the near-camera
-        // fade over MSAA samples and dither only the fractional sample.
+        shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+          vec2 spruce=texture2D(map,vMapUv,-.15).rg;
+          // Even the softest near branch discards all coverage below .04.
+          // Reject empty texels before computing the snow and needle lobes.
+          if(spruce.g<.04)discard;
+          diffuseColor=vec4(vec3(spruce.r),spruce.g);`);
         shader.fragmentShader='varying float nearFan;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`
+          // Without multisampling, fade by branch tone and edge depth.
+          // A flat alpha cutoff would drop every opaque texel at once.
           float edgeCoverage=smoothstep(.12-.08*nearFan,.91-.19*nearFan,diffuseColor.a);
-          if(edgeCoverage<${samples>1?'.03':'.5'})discard;
-          diffuseColor.a=edgeCoverage*${samples>1?'floor(coverage*'+samples+'.+screenNoise)/'+samples+'.':'1.'};`);
-        shader.vertexShader='varying float nearFan;attribute float sideSpray;attribute vec3 twigRoot,twigTip;\n'+shader.vertexShader.replace('#include <project_vertex>',`
-          // Vary whole boughs per stem. Each corner and its camera-fade
-          // segment share the same transform, even as the viewer moves.
-          float phase=fract(dot(instanceMatrix[3].xz,vec2(.0791,.1367)));
-          float reach=.91+.18*fract(phase+dot(twigTip,vec3(3.7,9.1,5.3)));
-          vec3 root=twigRoot;
-          root.y+=(.015+.0825*habit.y)*(1.-root.y);
-          float taper=1.+.63*(twigRoot.y-.43)*habit.x;
-          vec3 shape=vec3(taper,1.+.14*habit.x,taper);
-          transformed=root+reach*shape*(transformed-twigRoot);
+          float visibility=coverage*(1.-smoothstep(.31,1.,blend));
+          ${samples>1?'diffuseColor.a=edgeCoverage*visibility; if(diffuseColor.a<.025)discard;':
+            'float priority=.31+.67*clamp(diffuseColor.g*1.38,0.,1.); float reach=.485+.135*nearFan; if((diffuseColor.a-1.+reach)*priority < reach*(1.-visibility))discard; diffuseColor.a=1.;'}`);
+        Object.assign(shader.uniforms,{riderRay,riderScale});
+        shader.vertexShader='uniform vec4 riderRay; uniform float riderScale; varying float nearFan;attribute vec4 sliceAxis;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+          vec3 delta=cameraPosition-centre;
+          float rangeToCrown=length(delta);
+          // Arrive at the identical coarse grid before instance reassignment.
+          nearFan=1.-smoothstep(9.,15.,rangeToCrown);
+          transformed+=sliceAxis.xyz*(sliceAxis.w*(1.-nearFan));
+          transformed.xz*=1.+.35*(transformed.y-.48)*habit.x;
+          transformed.y+=.054*habit.y*(1.-transformed.y);
           #include <project_vertex>
-          float branchDistance=max(rangeXZ,abs(cameraPosition.y-centre.y)-.56*instanceMatrix[1].y);
-          nearFan=1.-smoothstep(12.,24.,branchDistance);
-          if(branchDistance<24.){
-            mat4 frame=modelViewMatrix*instanceMatrix;
-            vec3 a=(frame*vec4(root,1.)).xyz;
-            vec3 b=(frame*vec4(root+reach*shape*(twigTip-twigRoot),1.)).xyz;
-            a.y-=.16*a.z;
-            b.y-=.16*b.z;
-            vec2 along=b.xy-a.xy;
-            float u=clamp(-dot(a.xy,along)/max(.00001,dot(along,along)),0.,1.);
-            vec3 closest=mix(a,b,u);
-            // Include the spread of needles beyond the shorter spine.
-            float radius=1.02+.20*length(a-b);
-            float clear=smoothstep(radius-.35,radius+2.2,length(closest.xy));
-            float behind=smoothstep(6.5,8.5,-max(a.z,b.z));
-            coverage=mix(clear,1.,behind);
-            coverage=smoothstep(.25,.84,coverage);
-            // Fade the thinnest views of the textured planes as the
-            // lateral sprays fade in. Undo nonuniform scale for normals.
-            mat3 basis=mat3(instanceMatrix);
-            vec3 scale2=vec3(dot(basis[0],basis[0]),dot(basis[1],basis[1]),dot(basis[2],basis[2]));
-            vec3 n=normalize(basis*(normal/(shape*scale2)));
-            vec3 eye=normalize(cameraPosition-(instanceMatrix*vec4(transformed,1.)).xyz);
+          vec3 face=mat3(instanceMatrix)*sliceAxis.xyz;
+          float facingTree=dot(normalize(face),delta)/max(.001,rangeToCrown);
+          float sideOn=mix(abs(facingTree),facingTree,sliceAxis.y);
+          float visibleSlice=smoothstep(.34,.64,sideOn);
+          coverage*=visibleSlice;
 
-            coverage*=mix(1.,smoothstep(.17,.32,abs(dot(n,eye))),nearFan);
-            if(sideSpray>.5)coverage*=nearFan;
-          }else if(sideSpray>.5)coverage=0.;`);
+          // Only a whole slice may be culled by moving its vertices.
+          // Interpolate partial coverage across the lower boughs instead.
+          if(coverage<.025||blend>.999)gl_Position=vec4(2.,2.,2.,1.);
+          if(riderRay.w>0. && rangeToCrown<riderRay.w+.85*instanceMatrix[1].y+2. && position.y<.6){
+            vec3 offset=(instanceMatrix*vec4(transformed,1.)).xyz-cameraPosition;
+            float depth=dot(offset,riderRay.xyz);
+            vec3 lateral=offset-depth*riderRay.xyz;
+            // Account for the width of the skier and coarse sampling of tall trees.
+            float width=1.02*riderScale+.034*instanceMatrix[1].y;
+            float clear=1.-smoothstep(width,width+1.04,length(lateral));
+            float front=1.-smoothstep(riderRay.w-.94,riderRay.w+.15,depth);
+            float lower=1.-smoothstep(.34,.57,position.y);
+            // Keep interpolation on broad triangles from reaching a tree
+            // whose footprint lies completely outside the camera path.
+            vec2 path=riderRay.xz*riderRay.w;
+            float u=clamp(dot(-delta.xz,path)/max(.0001,dot(path,path)),0.,1.);
+            float gap=length(delta.xz+path*u);
+            float span=.185*length(instanceMatrix[0].xyz);
+            float overlaps=1.-smoothstep(.65*span,span+.2,gap);
+            coverage*=1.-clear*front*lower*overlaps;
+          }`);
       }
-      if(sky&&horizon)lightCaps(shader,sky,horizon,mat===foliage);
+      if(sky&&horizon)lightCrown(shader,sky,horizon,mat===foliage);
     };
-    mat.customProgramCacheKey=()=>(mat===distant?'distant':'branches')+(sky&&horizon?'-lit':'');
+    mat.customProgramCacheKey=()=>(mat===distant?'frostDistant':'lowerBoughs')+(sky&&horizon?'-lit':'');
   }
   const groups=new Map();
   // Infill must not reshuffle established trees or the crown model.
+  const widthFactor=land.crownWidth??1;
   let gapSeed=127;
   const extra=()=>((gapSeed=Math.imul(1664525,gapSeed)+1013904223|0)>>>0)/4294967296;
   for(const infill of [false,true])for(const tree of land.scatter){
@@ -438,13 +578,21 @@ export function firs(scene,land,profile,sky,horizon){
   const batches=[],o=new T.Object3D();
   for(const [id,group] of groups){
     group.forEach(t=>{
+      if(t.supplemental){
+        // A per-cell seed keeps the first new trees still when adding more.
+        let seed=(Math.floor(t.x/12)+500*Math.floor(t.z/12))^0x14abc21;
+        const draw=()=>((seed=Math.imul(1664525,seed)+1013904223|0)>>>0)/4294967296;
+        t.width=crownScale*widthFactor*(.88+draw()*.47);
+        t.yaw=draw()*Math.PI;t.shade=.23+draw()*.27;
+        return;
+      }
       const sample=t.infill?extra:random;
-      t.width=crownScale*(.8+sample()*.32);t.yaw=sample()*Math.PI;
+      t.width=crownScale*widthFactor*(.88+sample()*.47);t.yaw=sample()*Math.PI;
     });
     const list=[];
     for(const t of group){
-      const shade=.23+(t.infill?extra():random())*.27;
-      if(!land.trees[Math.floor(t.x/12)+500*Math.floor(t.z/12)])continue;
+      const shade=t.supplemental?t.shade:.23+(t.infill?extra():random())*.27;
+      if(land.trees[Math.floor(t.x/12)+500*Math.floor(t.z/12)]!==t)continue;
       t.shade=shade;list.push(t);
     }
     if(!list.length)continue;
@@ -456,29 +604,41 @@ export function firs(scene,land,profile,sky,horizon){
     });
     batches.push({mesh,cull:cardVisibility(mesh,list),x:id%12*500+250,z:Math.floor(id/12)*500+250,list});scene.add(mesh);
   }
-  const savedSeed=seed;
-  const needles=new T.InstancedMesh(crown(random),foliage,400);
-  // Replay the primary crown seed so the branches line up without changing
-  // their geometry or the release anchors used by falling powder.
-  seed=savedSeed;
-  const fans=new T.InstancedMesh(crown(random,true),foliage,36);
-  fans.name='Spruce side sprays';fans.frustumCulled=false;
-  const trunks=new T.InstancedMesh(firTrunk(),bark(),400);
+  const needles=new T.InstancedMesh(winterCrown(false),foliage,400);
+  const fans=new T.InstancedMesh(winterCrown(true),foliage,36);
+  fans.name='Winter spruce · near';fans.frustumCulled=false;
+  const trunks=new T.InstancedMesh(firTrunk(),wetBark(sky,horizon),400);
   trunks.name='Fir trunks';
   trunks.frustumCulled=needles.frustumCulled=false;
   scene.add(needles,trunks,fans);
-  const shed=sky&&horizon&&branchPowder(scene,needles.geometry,sky,horizon),nearby=[];
+  const shed=sky&&horizon&&branchPowder(scene,crown(random),sky,horizon),nearby=[];
+  const seen=new T.Frustum(),bound=new T.Sphere();
   let lastX=Infinity,lastY=Infinity,lastZ=Infinity;
-  return (frustum,camera,time=0)=>{
+  function turned(f){
+    // Compare all six planes so zoom and off-axis framing also invalidate the list.
+    for(let i=0;i<6;i++)if(seen.planes[i].normal.distanceToSquared(f.planes[i].normal)>.0025)return true;
+    return false;
+  }
+  return (frustum,camera,time=0,rider)=>{
+    // The skier can move without the camera travelling far enough to
+    // rebuild the visible instances. Update the ray on every frame.
+    const ray=riderRay.value;
+    if(rider){
+      const p=rider.position;
+      riderScale.value=rider.scale.y;
+      const dx=p.x-camera.x,dy=p.y+.89*riderScale.value-camera.y,dz=p.z-camera.z;
+      const d=Math.hypot(dx,dy,dz),inv=1/Math.max(.001,d);
+      ray.set(dx*inv,dy*inv,dz*inv,d);
+    }else ray.set(0,0,0,0);
     // The flight camera can trail the pilot by more than the overlap
     // between the card fade and the high-detail instance radius.
     const {x,z}=camera;
     for(const b of batches){
-      b.mesh.visible=Math.hypot(b.x-camera.x,b.z-camera.z)<2160;
-      if(b.mesh.visible)b.cull(frustum,camera);
+      b.mesh.visible=(b.x-camera.x)**2+(b.z-camera.z)**2<2160**2;
+      if(b.mesh.visible){b.cull(frustum,camera);b.mesh.visible=b.mesh.count>0;}
     }
-    if(Math.hypot(x-lastX,z-lastZ)<4&&Math.abs(camera.y-lastY)<4)return shed?.(nearby,frustum,camera,time);
-    nearby.length=0;
+    if(Math.hypot(x-lastX,z-lastZ)<4&&Math.abs(camera.y-lastY)<4&&!turned(frustum))return shed?.(nearby,frustum,camera,time);
+    seen.copy(frustum);nearby.length=0;
     lastX=x;lastY=camera.y;lastZ=z;
     let n=0,fanCount=0,crowns=0;
     for(const b of batches){
@@ -488,21 +648,30 @@ export function firs(scene,land,profile,sky,horizon){
         const radial=(t.x-x)**2+(t.z-z)**2;
         if(radial>98**2)continue;
         if(shed&&radial<41**2)nearby.push(t);
+        // Bound the full, tilted crown and account for up to 5.7 m of travel
+        // plus .05 radians of camera rotation between repacks.
+        bound.center.set(t.x,t.y+.47*t.h,t.z);
+        bound.radius=.78*t.h+6.5+.05*bound.center.distanceTo(camera);
+        if(!frustum.intersectsSphere(bound))continue;
         o.position.set(t.x,t.y-.4,t.z);o.scale.set(t.h*t.width,t.h*1.06,t.h*t.width);
         o.rotation.set(0,t.yaw,0);o.updateMatrix();
         // Beyond 80 m every fragment of the detailed crown is discarded
         // by the card blend. Count altitude, and allow for 4 m horizontal
         // and 4 m vertical camera movement before the next repack.
         const vertical=camera.y-t.y-.45*t.h;
-        if(radial+vertical**2<86**2)needles.setMatrixAt(crowns++,o.matrix);
-        // Include the four metres the camera can travel before repacking.
-        if(radial<28**2&&Math.abs(vertical)<28+.6*t.h)fans.setMatrixAt(fanCount++,o.matrix);
+        const distance2=radial+vertical**2;
+        if(distance2<20.8**2&&fanCount<fans.instanceMatrix.count)fans.setMatrixAt(fanCount++,o.matrix);
+        else if(distance2<86**2)needles.setMatrixAt(crowns++,o.matrix);
         o.rotation.y=t.yaw;o.position.y=t.y+t.h*.43;o.scale.set(t.h,t.h*1.05,t.h);o.updateMatrix();trunks.setMatrixAt(n++,o.matrix);
       }
     }
-    fans.visible=fanCount>0;fans.count=fanCount;fans.instanceMatrix.needsUpdate=true;
-    trunks.count=n;needles.count=crowns;
-    trunks.instanceMatrix.needsUpdate=needles.instanceMatrix.needsUpdate=true;
+    trunks.count=n;needles.count=crowns;fans.count=fanCount;
+    for(const batch of [trunks,needles,fans]){
+      batch.visible=batch.count>0;
+      if(!batch.visible)continue;
+      const matrix=batch.instanceMatrix;
+      matrix.clearUpdateRanges();matrix.addUpdateRange(0,batch.count*16);matrix.needsUpdate=true;
+    }
     shed?.(nearby,frustum,camera,time);
   };
 }

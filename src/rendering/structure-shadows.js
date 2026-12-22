@@ -1,3 +1,4 @@
+import {buildingShadow} from './building-shadow.js';
 import * as T from 'three';
 
 // Render the same geometry and instance transforms seen in the main pass.
@@ -12,9 +13,10 @@ export function structureShadows(renderer,scene){
   camera.layers.set(1);
   const map=new T.WebGLRenderTarget(size,size,{minFilter:T.NearestFilter,magFilter:T.NearestFilter});
   const transform=new T.Matrix4(),center=new T.Vector3(),anchor=new T.Vector3(),direction=new T.Vector3();
-  const uniforms={
+  const houses=buildingShadow(renderer);
+  const uniforms={...houses.uniforms,
     structureMap:{value:map.texture},structureMatrix:{value:transform},
-    structureCenter:{value:center},structureActive:{value:false}
+    structureCenter:{value:center},structureActive:{value:0}
   };
   // Pack depth to ~8 mm. A cable covers only a fraction of one texel.
   // Draw it behind solid casters so it cannot cut holes through a crossarm.
@@ -47,9 +49,18 @@ export function structureShadows(renderer,scene){
   };
   const right=new T.Vector3(),up=new T.Vector3();
   let valid=false;
-  function update(x,y,z,sun,changed){
+  let zoomScale=1;
+  function update(x,y,z,sun,changed,air=0){
+    const next=air>(zoomScale===1?15:8)?3.35:1;
+    if(next!==zoomScale){
+      zoomScale=next;
+      camera.zoom=1/next;
+      camera.updateProjectionMatrix();
+      valid=false;
+    }
     center.set(x,y,z);
-    uniforms.structureActive.value=sun.y>0;
+    houses.update(center,sun);
+    uniforms.structureActive.value=sun.y>0?zoomScale:0;
     if(sun.y<=0){valid=false;return}
     if(valid&&!changed&&direction.equals(sun)&&anchor.distanceToSquared(center)<100)return;
     direction.copy(sun);
@@ -60,8 +71,8 @@ export function structureShadows(renderer,scene){
     up.crossVectors(sun,right);
     camera.position.copy(center);
     for(const axis of [right,up]){
-      const u=center.dot(axis)*size/span;
-      camera.position.addScaledVector(axis,(Math.round(u)-u)*span/size);
+      const u=center.dot(axis)*size/(span*zoomScale);
+      camera.position.addScaledVector(axis,(Math.round(u)-u)*span*zoomScale/size);
     }
     camera.lookAt(camera.position.clone().sub(sun));
     camera.position.addScaledVector(sun,range/2);
@@ -85,15 +96,15 @@ export const structureGLSL=`
   uniform highp sampler2D structureMap;
   uniform mat4 structureMatrix;
   uniform vec3 structureCenter;
-  uniform bool structureActive;
+  uniform float structureActive;
   float blockedByStructure(ivec2 pixel,float depth){
     vec3 hit=texelFetch(structureMap,pixel,0).rgb;
     float gap=(depth-dot(hit.rg,vec2(1.,1./255.)))*${range}.;
     return hit.b*smoothstep(.015,.08,gap);
   }
   float structureShadow(vec3 point){
-    if(!structureActive)return 0.;
-    float dist=distance(point,structureCenter);
+    if(structureActive<=0.)return 0.;
+    float dist=distance(point,structureCenter)/structureActive;
     if(dist>=68.)return 0.;
     vec3 uvw=(structureMatrix*vec4(point,1.)).xyz*.5+.5;
     vec2 texel=uvw.xy*${size}.-.5;
@@ -101,6 +112,8 @@ export const structureGLSL=`
     vec2 f=fract(texel);
     float a=mix(blockedByStructure(p,uvw.z),blockedByStructure(p+ivec2(1,0),uvw.z),f.x);
     float b=mix(blockedByStructure(p+ivec2(0,1),uvw.z),blockedByStructure(p+ivec2(1,1),uvw.z),f.x);
-    return mix(a,b,f.y)*(1.-smoothstep(46.,68.,dist));
+    float shade=mix(a,b,f.y);
+    if(structureActive>1.)shade+=.073*smoothstep(0.,.12,shade)*(1.-smoothstep(.12,.25,shade));
+    return shade*(1.-smoothstep(46.,68.,dist));
   }
 `;

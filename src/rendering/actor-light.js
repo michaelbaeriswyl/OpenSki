@@ -1,15 +1,34 @@
 import * as T from 'three';
+import {exposure} from './sun.js';
 import {treeShadeGLSL} from './tree-shade.js';
 
 // The horizon stores clearance above snow. Keep the 2 m DEM under the
 // athlete (including both wingtips) so each fragment can recover its
 // own height. Recenter in whole cells, with identical overlapping values.
 const size=20;
-export function actorLight(land,forest,sun){
+// Average a rider-sized patch of snow. The mask includes nearby trees
+// and roofs. Its clearance can change even when the DEM patch stays put.
+export function snowProbe(land,mask,sun,x,z,air,out){
+  const {height}=land;
+  const dx=(height(x-4,z)-height(x+4,z))*.125;
+  const dz=(height(x,z-4)-height(x,z+4))*.125;
+  const scale=1/Math.sqrt(1+dx*dx+dz*dz);
+  const light=(2*exposure(mask,x,z)+exposure(mask,x-2,z)+exposure(mask,x+2,z)
+    +exposure(mask,x,z-2)+exposure(mask,x,z+2))/6;
+  // In flight, a single stand or hollow fills little of the lower hemisphere.
+  const local=1-T.MathUtils.smoothstep(air,2,24);
+  const cosine=Math.max(0,(dx*sun.x+sun.y+dz*sun.z)*scale);
+  out.set(local*dx*scale,1+local*(scale-1),local*dz*scale,
+    local*light*cosine+(1-local)*Math.max(sun.y,0));
+}
+
+export function actorLight(land,forest,sun,mask){
   const data=new Float32Array(size*size),corner=new T.Vector2(Infinity,Infinity);
   const ground=new T.DataTexture(data,size,size,T.RedFormat,T.FloatType);
   const highestTree={value:0},visibility={value:1};
-  function update(x,z){
+  const snowLight={value:new T.Vector4()};
+  function update(x,z,air=0){
+    snowProbe(land,mask,sun.value,x,z,air,snowLight.value);
     const i=Math.floor((x-1)/2),j=Math.floor((z-1)/2);
     if(Math.abs(i-corner.x-size/2)<4&&Math.abs(j-corner.y-size/2)<4)return;
     corner.set(i-size/2,j-size/2);
@@ -30,11 +49,12 @@ export function actorLight(land,forest,sun){
       }
     highestTree.value=Number.isFinite(ceiling)?ceiling+.01:-1e6;
   }
-  return {update,uniforms:{...forest,sun,visibility,highestTree,ground:{value:ground},corner:{value:corner}}};
+  return {update,uniforms:{...forest,sun,snowLight,visibility,highestTree,ground:{value:ground},corner:{value:corner}}};
 }
 
 export const actorLightGLSL=`
 uniform vec3 sun;
+uniform vec4 snowLight;
 uniform float visibility;
 uniform highp sampler2D ground;
 uniform float highestTree;
@@ -55,10 +75,12 @@ float actorSun(vec3 p){
   if(visibility<=0.)return 0.;
   float above=max(0.,p.y-groundHeight(p.xz));
   float blocked=textureLod(distant,p.xz/6000.,0.).r*63.75;
+  bool useBranches=firReach>0.&&distance(p,structureCenter)<firReach;
+  if(useBranches)blocked=textureLod(firHorizon,p.xz/6000.,0.).r*63.75;
   float skyOpen=1.-smoothstep(0.,2.5,blocked-above);
   if(skyOpen<=0.)return 0.;
   float cover=0.;
-  if(p.y<=highestTree)cover=firShade(p,distance(cameraPosition,p)).x;
+  if(useBranches)cover=firMask(p);else if(p.y<=highestTree)cover=firShade(p,distance(cameraPosition,p)).x;
   return visibility*skyOpen*(1.-cover)*(1.-structureShadow(p));
 }
 `;

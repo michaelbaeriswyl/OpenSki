@@ -1,3 +1,5 @@
+import {reflectedAlps} from './glass.js';
+import {settings} from './look.js';
 import {castStructure} from './structure-shadows.js';
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
@@ -61,7 +63,7 @@ export function stationSites(land){
 
 // Local +Z faces the next support. The hauls pass through the roller
 // crowns at +/-2.7 m and wrap around a horizontal wheel at the last roller.
-export function terminal(site){
+export function terminal(site,sky,strip){
   const {x,y,z,angle,upper,name,roof}=site;
   const parts=[],steel=0x56616b,iron=0x26323d,snow=0xe7eef5,glass=0x355467;
   const add=(g,color,a,b,c)=>{
@@ -70,6 +72,9 @@ export function terminal(site){
     const tint=new T.BufferAttribute(new Float32Array(3*count),3);
     for(let i=0;i<count;i++)tint.setXYZ(i,rgb.r,rgb.g,rgb.b);
     g.setAttribute('color',tint);
+    // Per-piece finish, independent of the tint and the shared draw.
+    const kind=color===glass||color===0x456277?2:color===steel||color===iron?1:0;
+    g.setAttribute('finishKind',new T.Uint8BufferAttribute(new Uint8Array(count).fill(kind),1));
     parts.push(g);
   };
   const box=(color,a,b,c,w,h,d)=>add(new T.BoxGeometry(w,h,d),color,a,b,c);
@@ -139,6 +144,45 @@ export function terminal(site){
     box(steel,a,b-2.87,c+.32,2.54,.075,.075);
   }
   const mesh=new T.Mesh(mergeGeometries(parts),new T.MeshStandardMaterial({vertexColors:true,metalness:.18,roughness:.48}));
+  mesh.material.onBeforeCompile=shader=>{
+    shader.uniforms.alpineStrip={value:strip.tex};
+    shader.uniforms.stripCount={value:strip.rows};
+    shader.uniforms.stripRow={value:site.glassRow};
+    shader.uniforms.glassSun=sky.sun;
+    shader.uniforms.glassNoon=sky.noon;
+    shader.uniforms.glassAmount=sky.edGlass;
+    // Both lift heads share one program. Only their finish controls differ.
+    shader.uniforms.edStationFinish=upper
+      ? sky?.edStationFinish??{value:settings.stationFinish??1}
+      : sky?.edBaseWet??{value:settings.baseWet??1};
+    shader.vertexShader='attribute float finishKind; varying vec3 panel;\n'+shader.vertexShader.replace(
+      '#include <begin_vertex>','#include <begin_vertex>\n panel=vec3(uv,finishKind);');
+    shader.fragmentShader=reflectedAlps+'uniform vec3 glassSun; uniform float glassNoon,stripRow,glassAmount; varying vec3 panel; uniform float edStationFinish;\n'+shader.fragmentShader
+      .replace('#include <roughnessmap_fragment>',`
+        #include <roughnessmap_fragment>
+        float polish=edStationFinish*(1.-smoothstep(50.,126.,length(vViewPosition)));
+        roughnessFactor-=polish*min(.115,.076*panel.z);
+      `).replace('#include <opaque_fragment>',`
+        // The strip of windows under the return hood catches a broad
+        // snow reflection. Recess the perimeter behind the metal seals.
+        if(panel.z>.5 && panel.z<1.5){
+          vec3 reflectedRay=reflect(-normalize(vViewPosition),normal);
+          float horizon=smoothstep(-.18,.28,dot(reflectedRay,viewMatrix[1].xyz));
+          outgoingLight+=polish*(mix(vec3(.076,.084,.098),vec3(.012,.031,.065),horizon)-.14*outgoingLight);
+        }
+        if(panel.z>1.5){
+          vec3 look=normalize(vViewPosition);
+          vec3 ray=reflect(-look,normal)*mat3(viewMatrix);
+          float grazing=1.-saturate(dot(look,normal));
+          vec2 inset=min(panel.xy,1.-panel.xy);
+          float seal=smoothstep(.0,.11,min(inset.x,inset.y));
+          vec3 reflected=alpineGlass(ray,stripRow,glassSun,glassNoon);
+          float fresnel=.19+.42*pow(grazing,5.);
+          vec3 glazed=mix(.62*outgoingLight,reflected*vec3(.60,.82,.99),fresnel);
+          outgoingLight=mix(outgoingLight,glazed*(.65+.35*seal),saturate(glassAmount*polish));
+        }
+        #include <opaque_fragment>`);
+  };
   mesh.position.set(x,y,z);mesh.rotation.y=angle;
   mesh.name=name+(upper?' upper terminal':' lower terminal');
   castStructure(mesh);

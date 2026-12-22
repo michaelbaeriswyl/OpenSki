@@ -1,3 +1,4 @@
+import {powderLightGLSL} from './water.js';
 import {propGLSL} from './prop-shade.js';
 import * as T from 'three';
 
@@ -25,7 +26,7 @@ export function contours(faces){
         creases.push({ends,kind:a<0?'ridge':'valley'});
     }
   }
-  for(const {ends} of pending.values())creases.push({ends,kind:'eave'});
+  for(const {ends,opposite,plane} of pending.values())creases.push({ends,kind:'eave',opposite,plane});
   return creases;
 }
 
@@ -33,7 +34,8 @@ export function contours(faces){
 // Contours continue across triangulation seams without changing the survey.
 function atlas(geometry,roofs,walls){
   const n=2048,data=new Uint8Array(n*n).fill(128);
-  const uv=[],vents=[];
+  const uv=[],vents=[],pos=[],norm=[],index=[],clear=[],offset=[];
+  const ground=geometry.getAttribute('clearance');
   const tiles=roofs.map(({faces},i)=>{
     const pts=faces.flat(),xs=pts.map(p=>p[0]),zs=pts.map(p=>p[1]);
     const x=Math.min(...xs),z=Math.min(...zs);
@@ -55,11 +57,87 @@ function atlas(geometry,roofs,walls){
   while(!pack())scale*=.9;
   for(const {u,v,i} of tiles){
     const {faces}=roofs[i],vent=walls[i].chimney??[-100,-100];
-    for(const face of faces)for(const [x,z] of face){
+    const folds=contours(faces),wall=walls[i],start=wall.first;
+    wall.first=index.length;
+    let cursor=start;
+    const lift=wall.station?0:.30;
+    const gaps=new Map();
+    function vertex(x,z,y,nx,ny,nz,gap,dx=0,dy=lift,dz=0){
       uv.push((x*scale+u)/n,(z*scale+v)/n);
-      vents.push(vent[0],vent[1]);
+      // Stations have no chimney. Store local coordinates under
+      // the service platform, well outside the surveyed X range.
+      if(wall.site){
+        const {x:X,z:Z,angle,upper}=wall.site,dx=x-X,dz=z-Z;
+        vents.push(-1000+dx*Math.cos(angle)-dz*Math.sin(angle),
+          (dx*Math.sin(angle)+dz*Math.cos(angle))/(upper?5.5:7.5));
+      }else vents.push(vent[0],vent[1]);
+      pos.push(x-dx,y-dy,z-dz);
+      offset.push(Math.round(dx*16000),Math.round(dy*16000),Math.round(dz*16000));
+      norm.push(Math.round(nx*127),Math.round(ny*127),Math.round(nz*127));
+      if(ground)clear.push(gap);
+      return pos.length/3-1;
     }
-    for(const {ends:[[x,z],[a,b]],kind} of contours(faces)){
+    // Lift only the visible cap. Keep every join between survey facets.
+    for(const face of faces)for(const p of face){
+      const [x,z,y]=p,gap=ground?.getX(cursor)??0;
+      const {normal}=geometry.attributes,sign=normal.getY(cursor)<0?-1:1;
+      gaps.set(String(p),gap);
+      index.push(vertex(x,z,y+lift,sign*normal.getX(cursor),sign*normal.getY(cursor),sign*normal.getZ(cursor),gap+lift));
+      cursor++;
+    }
+    wall.core=index.length;
+    if(!wall.station){
+      // Join the two offset contours at each corner. Limit the length
+      // of a mitre on the very acute ends of stepped wings.
+      const joins=new Map();
+      for(const f of folds)if(f.kind==='eave'){
+        const [a,b]=f.ends,dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+        if(len<.01)continue;
+        const side=(f.opposite.x-a[0])*dz-(f.opposite.z-a[1])*dx>0?-1:1;
+        const dir=new T.Vector2(side*dz/len,-side*dx/len);
+        f.dir=dir;f.length=len;
+        for(const p of f.ends){
+          const k=String(p),sum=joins.get(k)??new T.Vector2();
+          joins.set(k,sum.add(dir));
+        }
+      }
+      for(const {ends:[a,b],dir,length,plane} of folds)if(dir){
+        const ends=[a,b].map(p=>{
+          const m=joins.get(String(p)).clone().normalize();
+          return m.multiplyScalar(1/Math.max(.68,m.dot(dir)));
+        });
+        const count=Math.min(12,Math.max(1,Math.ceil(length/2.6)));
+        const g0=gaps.get(String(a)),g1=gaps.get(String(b));
+        // The inner seam uses exactly the same two endpoints as the
+        // original triangle. Subdivide only the outer, wind-loaded edge.
+        const first=pos.length/3;
+        for(const p of [a,b]){
+          const {x,y,z}=plane.normal;
+          vertex(p[0],p[1],p[2]+.30,x,y,z,gaps.get(String(p))+.30);
+        }
+        // Keep the underside closed after the timber fades at distance.
+        for(const p of [a,b])vertex(p[0],p[1],p[2]-.075,0,-1,0,gaps.get(String(p))-.075,0,-.075);
+        for(let j=0;j<=count;j++){
+          const t=j/count,s=1-t,x=s*a[0]+t*b[0],z=s*a[1]+t*b[1],y=s*a[2]+t*b[2];
+          const off=ends[0].clone().lerp(ends[1],t);
+          const load=.065*Math.sin(x*1.23+z*.74)+.046*Math.sin(z*1.74-x*.67);
+          const row=pos.length/3;
+          function rim(w,h,tilt){
+            vertex(x+off.x*w,z+off.y*w,y+h,dir.x*Math.sin(tilt),Math.cos(tilt),dir.y*Math.sin(tilt),s*g0+t*g1+h,off.x*w,h,off.y*w);
+          }
+          rim(.45,.31+load,.18);
+          rim(.68+load*.45,.21+load, .78);
+          rim(.73+load*.42,-.035+load*.24,1.51);
+          if(j){
+            index.push(first,row-3,row,first+2,row+2,row-1);
+            for(let k=row;k<row+2;k++)index.push(k-3,k-2,k,k,k-2,k+1);
+          }
+        }
+        index.push(first,pos.length/3-3,first+1,first+2,first+3,pos.length/3-1);
+      }
+    }
+    wall.last=index.length;
+    for(const {ends:[[x,z],[a,b]],kind} of folds){
       const X=x*scale+u,Z=z*scale+v,dx=(a-x)*scale,dz=(b-z)*scale;
       const l=dx*dx+dz*dz;
       if(l<1)continue;
@@ -70,7 +148,7 @@ function atlas(geometry,roofs,walls){
           const d=((px-t*dx)**2+(pz-t*dz)**2)/scale**2;
           if(d>1.44)continue;
           const value=kind==='ridge'?119*Math.exp(-6*d)-35*Math.exp(-1.6*d):
-            kind==='eave'?65*Math.exp(-3*d)-145*Math.exp(-19*d):-118*Math.exp(-3.7*d);
+            kind==='eave'?33*Math.exp(-2.4*d):-118*Math.exp(-3.7*d);
           // Compare at the stored precision. At equal magnitude keep
           // the darker crease so intersecting strokes commute.
           const index=j*n+k,previous=data[index]-128,next=Math.round(value);
@@ -79,6 +157,11 @@ function atlas(geometry,roofs,walls){
       }
     }
   }
+  geometry.setIndex(new T.BufferAttribute(new Uint32Array(index),1));
+  geometry.setAttribute('position',new T.Float32BufferAttribute(pos,3));
+  geometry.setAttribute('normal',new T.Int8BufferAttribute(norm,3,true));
+  geometry.setAttribute('snowOffset',new T.Int16BufferAttribute(offset,3));
+  if(ground)geometry.setAttribute('clearance',new T.Float32BufferAttribute(clear,1));
   geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   geometry.setAttribute('vent',new T.Float32BufferAttribute(vents,2));
   const map=new T.DataTexture(data,n,n,T.RedFormat);
@@ -87,19 +170,22 @@ function atlas(geometry,roofs,walls){
   return map;
 }
 
-export function roofSnow(geometry,roofs,walls,sky,light){
+export function roofSnow(geometry,roofs,walls,sky,light,grain){
   return new T.ShaderMaterial({
-    side:T.DoubleSide,uniforms:{...sky,...light,contours:{value:atlas(geometry,roofs,walls)}},
-    vertexShader:`attribute vec2 vent;
+    side:T.DoubleSide,uniforms:{...sky,...light,roofGrain:{value:grain},contours:{value:atlas(geometry,roofs,walls)}},
+    vertexShader:`attribute vec2 vent; attribute vec3 snowOffset;
       ${light?'attribute float clearance; varying float above;':''}
       varying vec3 p,n;
       varying vec2 tile,stack;
       void main(){
-        p=position;n=normal;tile=uv;stack=vent;
-        ${light?'above=clearance;':''}
-        gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
+        // Taper to the surveyed surface before culling the skirt.
+        float fade=smoothstep(135.,225.,distance(position,cameraPosition));
+        p=position+snowOffset*((1.-fade)/16000.);
+        n=normal;tile=uv;stack=vent;
+        ${light?'above=clearance-fade*snowOffset.y/16000.;':''}
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
-    fragmentShader:`uniform sampler2D contours;
+    fragmentShader:'uniform float edRoof,edRoofWet;\n'+powderLightGLSL+`uniform sampler2D contours,roofGrain,skyLoss;
       uniform vec3 sun;
       uniform float noon;
       ${light?'varying float above;'+propGLSL:''}
@@ -108,20 +194,115 @@ export function roofSnow(geometry,roofs,walls,sky,light){
       void main(){
         float d=distance(p,cameraPosition);
         float near=1.-smoothstep(56.,105.,d);
-        float bank=(texture2D(contours,tile).r-.502)*near;
-        vec3 up=n.y<0.?-n:n;
+        // Keep ridge folds readable past the trim distance. Mipmaps soften
+        // the silhouette detail as the roof retreats into the valley.
+        float relief=1.-smoothstep(100.,225.,d);
+        float bank=(texture2D(contours,tile).r-.502)*relief;
+        vec3 up=normalize(n);
         vec2 q=p.xz;
         float drift=sin(q.x*1.14+sin(q.y*1.53))*.4+sin(q.y*2.12+.65*sin(q.x*3.5))*.24;
         drift+=.12*sin(6.8*q.y-3.5*q.x+2.*drift);
         vec2 wind=-normalize(sun.xz),gap=q-stack;
+        // A pair of broad crosswind drifts, warped along the crest.
+        // Differentiate their height in metres for stable moving light.
+        vec2 u=vec2(.6,-.8),v=vec2(.8,.6);
+        float x=dot(q,u),z=dot(q,v);
+        float a=.96*x+.72*sin(1.42*z)+.73*sin(.58*x-.36*z);
+        float b=1.84*z+.42*sin(1.8*x)+1.14*sin(.79*z+.22*x);
+        vec2 grad=.116*cos(a)*(.96*u+1.0224*cos(1.42*z)*v+.73*cos(.58*x-.36*z)*(.58*u-.36*v))
+                 +.055*cos(b)*(1.84*v+.756*cos(1.8*x)*u+1.14*cos(.79*z+.22*x)*(.79*v+.22*u))
+                 +.014*cos(4.1*z-.7*x)*(4.1*v-.7*u);
+        vec2 lee=gap-.31*u;
+        grad-=.62*lee*exp(-1.95*dot(lee,lee))*near;
+        vec3 local=normalize(up-vec3(grad.x,0.,grad.y)*up.y*relief);
         float along=dot(gap,wind),side=abs(dot(gap,vec2(wind.y,-wind.x)));
-        float occlusion=(1.-smoothstep(.23,.57+.06*max(along,0.),side))*smoothstep(-.28,.14,along)
-          *(1.-smoothstep(.5,1.22,along*max(.15,dot(up,sun))))*(1.-smoothstep(65.,95.,d));
-        float light=smoothstep(0.,.035,sun.y)*smoothstep(-.14,.84,dot(up,sun)+.067*near*drift)*(1.-occlusion);
-        ${light?'light*=propSun(p,above,up);':''}
-        vec3 snow=vec3(.386,.49,.69)*(.75+.25*up.y)+mix(vec3(.52,.298,.11),vec3(.49,.388,.24),noon)*light;
-        snow+=bank*.43+.025*near*drift;
-        gl_FragColor=vec4(mix(snow,vec3(.46,.46,.56),1.-exp(-d*d*.0000001764)),1.);
+        // A square chimney casts onto the local pitch. Soften its far end
+        // and fade the footprint with the trim mesh.
+        float width=.31*(abs(wind.x)+abs(wind.y));
+        float blur=.065+.045*max(0.,along);
+        float slope=max(.1,dot(up,sun))/max(.2,up.y);
+        float occlusion=(1.-smoothstep(width-blur,width+blur,side))*smoothstep(-.32,.04,along)
+          *(1.-smoothstep(.59,.94,along*slope))*near;
+        float base=max(abs(gap.x),abs(gap.y));
+        float contact=1.-smoothstep(.29,.72,base+.08*drift);
+
+        float daylight=smoothstep(0.,.035,sun.y);
+        float beam=1.;
+        float light=daylight*smoothstep(-.14,.84,dot(local,sun))*(1.-occlusion);
+        ${light?'beam=propSun(p,above,up);':''}
+
+        light*=beam;
+        float blocked=daylight*(1.-beam*(1.-occlusion));
+        float fill=.48+.52*local.y;
+        vec3 snow=powderLight(fill,light);
+        // The terrain crosses from fine powder to the cooler, coarser
+        // snow field over the same distance interval.
+        snow+=blocked*smoothstep(230.,850.,d)*fill*(vec3(.265,.36,.55)-vec3(.454,.484,.684));
+        vec4 transfer=texture2D(skyLoss,q/6000.);
+        vec3 basin=transfer.gab-vec3(128./255.,0.,128./255.);
+        float returned=max(0.,dot(basin,sun))*smoothstep(0.,.07,sun.y);
+        snow*=1.+(.72-.46*light)*(vec3(.90,.75,.56)*returned-.56*transfer.r);
+        // Keep the same cool midday return as the open snow below.
+
+        float shelter=1.-smoothstep(.75,.995,up.y);
+        float twilight=(1.-daylight)*(.375-.28*shelter+.095*dot(up.xz,sun.xz));
+        snow*=1.+twilight-blocked*(.062+.14*shelter);
+        snow=mix(snow,snow*vec3(.86,.99,1.06)+vec3(.04,.065,.072),noon);
+        // Wind packs uneven snow around the stack and exposed roof folds.
+        // The sky near the low sun is brighter and warmer than the
+        // opposite sky. Even in shade, each pitch faces a different sky.
+        float horizon=dot(local.xz,sun.xz)*smoothstep(0.,.065,sun.y)*(1.-light);
+
+        // Suppress the warm horizon facing the mountain in cast shade.
+        // Keep the pitches distinct with cooler, directional sky fill.
+        snow+=mix(vec3(.142,.110,.062),vec3(.084,.094,.118),blocked)*horizon;
+        // Wind scours crests and deposits denser snow on the lee slope.
+        float hollow=.5-.25*(sin(a)+sin(b));
+        // Break the smooth mantle where wind catches the eaves.
+        // The shared filtered atlas keeps this stable at skiing distance.
+        vec3 frost=texture2D(roofGrain,q*vec2(.31,.43)+drift*.035).rgb-.5;
+        float scuff=smoothstep(.016,.13,bank);
+        snow+=bank*.21+(.039*drift-.086*hollow+frost.b*.126+frost.r*.051)*relief;
+        snow*=1.-.14*scuff*smoothstep(.01,.22,frost.b+.19*drift);
+        if(stack.x< -500.){
+          // Snow sheltered under the service deck receives less sky.
+          float side=abs(stack.x+1000.);
+          float reach=max(side-3.84,5.*(abs(stack.y)-1.));
+          float exposed=smoothstep(-.8,.95,reach+drift*.25+frost.b*.25);
+          snow=mix(snow,vec3(dot(snow,vec3(.21,.72,.07))),.41)*(.39+.61*exposed);
+          // The steel deck shelters part of the snow from new accumulation.
+          snow*=1.-.59*(1.-exposed)*smoothstep(.08,.25,frost.b+.19*drift);
+        }else if(relief>0. && edRoofWet>0. && up.y>0.){
+          // Wind-packed patches and melt at the rolled eave catch a broad
+          // sky reflection. The tighter solar glint follows the drift normal
+          // and disappears in mountain, structure and chimney shadows.
+          float crust=smoothstep(-.23,.28,.37*drift+bank+.32*frost.b-.21*frost.r);
+          float wet=edRoofWet*relief*(.37+.63*crust)*smoothstep(0.,.32,up.y);
+          vec3 eye=normalize(cameraPosition-p);
+          vec3 ray=reflect(-eye,local);
+          float grazing=1.-clamp(dot(eye,local),0.,1.);
+          float align=clamp(dot(ray,sun),0.,1.);
+          float lobe=pow(align,12.);
+          float glint=lobe*(.26+.73*pow(lobe,7.))*daylight*beam*(1.-occlusion)
+            *smoothstep(0.,.24,dot(local,sun));
+          vec3 sky=mix(vec3(.37,.22,.21),vec3(.60,.78,.99),noon);
+          sky=mix(sky,vec3(.09,.27,.64),smoothstep(.03,.62,ray.y));
+          // Roll the specular peak off before it erases the roof relief.
+          glint/=1.+glint*2.6;
+          snow+=wet*(sky*(.034+.26*grazing*grazing)*(1.-transfer.r)
+            +vec3(1.,.88,.71)*glint-snow*vec3(.21,.18,.145));
+        }
+        snow*=.16+.64*smoothstep(-.36,.02,up.y)+.20*smoothstep(.02,.63,up.y);
+        snow*=1.-near*contact*vec3(.25,.21,.16);
+
+        // Use the same shadow, midday and winter terms as the snow below.
+        snow*=1.-blocked*vec3(.272,.248,.217);
+        snow*=1.-.113*noon*blocked;
+        snow*=1.-smoothstep(.035,.26,sun.y)*blocked*vec3(.239,.223,.205);
+        float haze=1.-exp(-d*d*.0000001764);
+        vec3 fog=mix(vec3(.46,.46,.56),mix(vec3(.24,.32,.53),vec3(.3,.51,.82),noon),blocked);
+        haze=mix(haze,.82*(1.-exp(-d*.000113)),blocked);
+        gl_FragColor=vec4(mix(max(snow,vec3(.003))*edRoof,fog,haze),1.);
         #include <colorspace_fragment>
       }`
   });

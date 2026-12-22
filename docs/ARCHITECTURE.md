@@ -34,9 +34,15 @@ Direct Node tests use Schwarzsee. [Test Ridge](../tests/mountain.mjs) builds a f
 
 The [game build](../tools/site.mjs) includes two map files and four notices alongside the HTML. The [website build](../tools/launch.mjs) serves the game at `play.html`. Each page has its own security policy.
 
-Hosted Schwarzsee loads four [terrain layers](../tools/layers.mjs) in parallel. The browser checks each file against its SHA-256 hash and can reuse it after a game update. The offline build embeds the same bytes.
+Hosted Schwarzsee loads eight [layers](../tools/layers.mjs) in parallel. Four contain the terrain, horizon, water and tree heights. The others contain structures, a precomputed sky lighting grid, spruce geometry and texture, and rider fabric profiles. The browser checks each file against its SHA-256 hash and can reuse it after a game update. The offline build embeds the same bytes.
 
 The game imports only `src/`, the selected mountain and installed dependencies. [Packaging tests](../tests/package.mjs) and [launch checks](../tests/launch.mjs) verify the files that ship.
+
+### How the game draws a mountain
+
+The [build](../tools/build.mjs) prepares the run geometry and samples the sky above the terrain. Both the hosted and offline game use the same data. [Loading](../src/world/load.js) checks and decodes each layer before the first frame. The forest uses one set of tree positions for rendering and collisions.
+
+The [spruce reader](../src/rendering/winter-spruce.js) unpacks two levels of detail and a shared texture. The [garment reader](../src/rendering/scan-fit.mjs) reads six 128 × 128 panels with separate channels for shape and surface relief. Both formats are independent of the selected mountain. Run `node tests/scenery.mjs` to check the meshes, textures and tree contacts.
 
 ## Repository layout
 
