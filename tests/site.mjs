@@ -31,13 +31,25 @@ try{
     }));
     // Try a damaged grid, then a failed transfer. Neither can start a
     // partial game. The second retry should lead to normal play.
-    let failure='corrupt';
+    let failure='corrupt',release;
+    const held=new Promise(resolve=>{release=resolve});
     await page.route('https://openski.test/media/*',route=>{
       const file=new URL(route.request().url()).pathname.slice('/media/'.length);
-      if(file==='water.bin'&&failure)return failure==='corrupt'?route.fulfill({body:'damaged'}):route.abort();
+      if(file==='water.bin'&&failure){
+        if(failure==='corrupt')return held.then(()=>route.fulfill({body:'damaged'}));
+        return route.abort();
+      }
       return assets.includes(file)?route.fulfill({path:'pages-dist/media/'+file}):route.abort();
     });
-    await page.goto('https://openski.test/');
+    await page.goto('https://openski.test/',{waitUntil:'domcontentloaded'});
+    // Keep one layer pending while the rider picks a sport and time.
+    await page.waitForFunction(()=>document.querySelector('#mapToggle').textContent.includes('7/8'));
+    assert.ok(await page.isDisabled('#mapToggle'));
+    await page.click('[data-sport=board]');
+    await page.click('input[value=Lagoon]');
+    await page.locator('#hour').press('ArrowRight');
+    const time=await page.inputValue('#hour');
+    release();
     for(const next of ['offline',null]){
       const retry=page.getByRole('button',{name:'Retry'});
       await retry.waitFor();
@@ -47,6 +59,12 @@ try{
       errors.length=remote.length=0;
       await retry.click();
     }
+    await page.waitForSelector('#mapToggle:enabled');
+    assert.equal(await page.getAttribute('[data-sport=board]','aria-pressed'),'true');
+    assert.equal(await page.inputValue('#jackets input:checked'),'Lagoon');
+    assert.equal(await page.inputValue('#hour'),time);
+    assert.equal(await page.locator('#jackets input').count(),6);
+    await page.click('[data-sport=ski]');
   }else await page.goto(pathToFileURL('dist/index.html').href);
   assert.equal(await page.title(),'OpenSki');
   const policy=await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');

@@ -11,7 +11,7 @@ import {controls,frameClock} from './controls.js';
 import {touchControls} from './touch.js';
 import {jackets} from '../athletes/outfit.js';
 import {load,LayerError} from '../world/load.js';
-import {relief,miniPistes,compass,planner,el} from './map.js';
+import {relief,miniPistes,compass,planner,selectSport,el} from './map.js';
 import {view} from '../rendering/view.js';
 import {startSpeed,stepSpeed} from '../physics/speed.js';
 import {startFlight,stepFlight} from '../physics/flight.js';
@@ -27,22 +27,25 @@ function timeLabel(hour){
 function error(e){
   document.body.dataset.mode='loading';
   el('loading').classList.add('failed');
-  if(e instanceof LayerError){
-    const original=el('message').textContent;
-    el('message').textContent='Could not download the mountain. Check your connection.';
-    const retry=document.createElement('button');
-    retry.textContent='Retry';
+  el('message').textContent='Could not load the mountain. Use a recent browser with WebGL 2 enabled.';
+  console.error(e);
+}
+function retryDownload(){
+  document.body.dataset.mode='loading';
+  el('loading').classList.add('failed');
+  el('message').textContent='Could not download the mountain. Check your connection.';
+  const retry=document.createElement('button');
+  retry.textContent='Retry';
+  el('loading').append(retry);
+  return new Promise(resolve=>{
     retry.onclick=()=>{
       retry.remove();
       el('loading').classList.remove('failed');
-      el('message').textContent=original;
-      init('reload').catch(error);
+      resolve();
     };
-    el('loading').append(retry);
-  }else el('message').textContent='Could not load the mountain. Use a recent browser with WebGL 2 enabled.';
-  console.error(e);
+  });
 }
-async function init(cache){
+async function init(){
   const about=el('credits');
   function showAbout(build=false){
     const creator=el('creator');
@@ -56,7 +59,61 @@ async function init(cache){
   }
   el('creditsButton').onclick=()=>showAbout();
   el('makeMountain').onclick=()=>showAbout(true);
-  const land=await load(cache,world=>forestFill(world,settings.forestFill));
+  const hour=el('hour');
+  hour.value=defaultHour;
+  function showHour(){
+    const text=timeLabel(hour.valueAsNumber);
+    el('timeLabel').value=text;
+    hour.setAttribute('aria-valuetext',text);
+  }
+  hour.oninput=showHour;
+  showHour();
+  let jacket='Ember';
+  for(const [name,[color]] of Object.entries(jackets)){
+    const input=document.createElement('input');
+    input.type='radio';input.name='jacket';input.value=name;input.checked=name===jacket;
+    input.title=name;input.setAttribute('aria-label',name);
+    input.style.setProperty('--swatch','#'+color.toString(16).padStart(6,'0'));
+    input.onchange=()=>{jacket=name};
+    el('jackets').append(input);
+  }
+  const ride=el('mapToggle'),label=ride.textContent;
+  selectSport();
+  // Let players choose the rider and time before the terrain arrives.
+  // Keep these choices across retries and unlock the map only when safe.
+  function progress(done,total){
+    if(ride.disabled)ride.textContent=done===total?'Preparing map…':`Loading mountain · ${done}/${total}`;
+  }
+  let land,cache;
+  while(!land){
+    const requests=new AbortController();
+    let slow,restart=false;
+    if(COUNT_RUNS){
+      ride.disabled=true;
+      ride.setAttribute('aria-live','polite');
+      ride.textContent='Loading mountain…';
+      document.body.dataset.mode='map';
+      // A slow connection can still finish. Never discard its progress
+      // just because a download took longer than expected.
+      slow=setTimeout(()=>{
+        ride.textContent='Still loading · Retry';
+        ride.disabled=false;
+        ride.onclick=()=>{restart=true;requests.abort()};
+      },20000);
+    }
+    try{
+      land=await load(cache,world=>forestFill(world,settings.forestFill),COUNT_RUNS?progress:null,requests);
+    }catch(e){
+      if(!(e instanceof LayerError))throw e;
+      clearTimeout(slow);
+      if(!restart)await retryDownload();
+      cache='reload';
+    }finally{
+      clearTimeout(slow);
+      ride.onclick=null;
+      ride.disabled=true;
+    }
+  }
   land.crownWidth=settings.crownWidth;
   const mapImage=relief(land),fx=sound(land);
   const inputs=controls(),clock=frameClock(),budget=renderBudget(),ctx=el('mini').getContext('2d');
@@ -76,24 +133,6 @@ async function init(cache){
     mode=document.body.dataset.mode=next;
     resetTouch();inputs.reset();fx.update({lean:0},false);
     clock.reset(performance.now());
-  }
-  const hour=el('hour');
-  hour.value=defaultHour;
-  function showHour(){
-    const text=timeLabel(hour.valueAsNumber);
-    el('timeLabel').value=text;
-    hour.setAttribute('aria-valuetext',text);
-  }
-  hour.oninput=showHour;
-  showHour();
-  let jacket='Ember';
-  for(const [name,[color]] of Object.entries(jackets)){
-    const input=document.createElement('input');
-    input.type='radio';input.name='jacket';input.value=name;input.checked=name===jacket;
-    input.title=name;input.setAttribute('aria-label',name);
-    input.style.setProperty('--swatch','#'+color.toString(16).padStart(6,'0'));
-    input.onchange=()=>{jacket=name};
-    el('jackets').append(input);
   }
   const preview=summitPreview(land,fx,(state,frame)=>{
     draw??=view(land,el('mountain'),alpine,undefined,hour.valueAsNumber);
@@ -144,6 +183,9 @@ async function init(cache){
     }catch(e){error(e)}
   });
   miniPistes(mapImage,land);
+  ride.textContent=label;
+  ride.disabled=false;
+  ride.removeAttribute('aria-live');
   const miniButton=el('miniButton');
   const marks=new Path2D();
   for(let i=1;i<24;i++){
@@ -379,7 +421,8 @@ async function init(cache){
   // During play the next animation frame resizes with the interpolated
   // pose. Drawing the raw state here can rewind the trail on that frame.
   window.addEventListener('resize',()=>{if(!lost&&s&&draw&&mode!=='map'&&mode!=='ski')draw(s)});
-  requestAnimationFrame(frame);
+  // Paint the working menu before constructing the WebGL scene.
+  requestAnimationFrame(()=>requestAnimationFrame(frame));
   if(COUNT_RUNS)count('play');
 }
 init().catch(error);

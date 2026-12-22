@@ -203,7 +203,9 @@ body[data-mode=map] #setup{
 #hour{accent-color:#df592e;margin:0 4px}
 #timeLabel{width:40px;color:#262e49}
 #mapToggle,#start{width:100%;min-height:46px;margin:16px 0 0;border-radius:13px;padding:13px 10px;font-size:16px;background:#cc4423}
-#mapToggle:hover,#start:hover{background:#b43619}
+#mapToggle:disabled{opacity:1;background:#39445b;font-variant-numeric:tabular-nums}
+#mapToggle:disabled::after,body:has(#mapToggle:disabled) #ambience{display:none}
+#mapToggle:enabled:hover,#start:hover{background:#b43619}
 #mapToggle,#start{display:flex;align-items:center;justify-content:center;gap:6px}
 #mapToggle::after,#start::after{content:"";flex:none;width:1em;height:.9em;background:currentColor;
   clip-path:polygon(0 44%,79% 44%,48% 9%,57% 0,100% 50%,57% 100%,48% 91%,79% 56%,0 56%)}

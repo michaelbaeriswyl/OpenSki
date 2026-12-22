@@ -72,8 +72,16 @@ export function compass(angle){
   return pointsOfCompass[(sector%8+8)%8]+' '+bearing(angle);
 }
 
+export function selectSport(onChange){
+  const sports=document.querySelectorAll('#sports button');
+  for(const button of sports)button.onclick=()=>{
+    for(const b of sports)b.setAttribute('aria-pressed',String(b===button));
+    onChange?.(button.dataset.sport);
+  };
+}
+
 export function planner(land,canvas,launch){
-  let sport='ski';
+  let sport=document.querySelector('#sports [aria-pressed=true]').dataset.sport;
   const hint=()=>sport==='flight'?'Tap the map to launch in the air.':
     sport==='speed'?'Pick a slope with room behind you for the wing.':'Tap the map to pick another spot.';
   let drop,track;
@@ -165,13 +173,11 @@ export function planner(land,canvas,launch){
     update();
     info();
   }
-  const sports=document.querySelectorAll('#sports button');
-  for(const button of sports)button.onclick=()=>{
-    sport=button.dataset.sport;
-    for(const b of sports)b.setAttribute('aria-pressed',String(b===button));
+  selectSport(activity=>{
+    sport=activity;
     update();
     info();
-  };
+  });
   el('degree').oninput=e=>{drop.heading=e.target.value*rad;update()};
   el('auto').onclick=()=>{drop.heading=drop.suggested;update()};
   function adjust(open){
