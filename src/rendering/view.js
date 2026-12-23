@@ -45,6 +45,7 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
   const values=uniforms(opt);
 
   const renderer=new T.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
+  const gl=renderer.getContext(),multisampled=gl.getParameter(gl.SAMPLES)>1;
   const grade=filmGrade(renderer,values);
   const scene=new T.Scene(),camera=new T.PerspectiveCamera(53,1,.22,48000);
   const eveningFog=alpine?0x657592:0xb4b5c6;
@@ -62,7 +63,7 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
   const forest=forestLight(land,firstSun);
   const sunlight=actorLight(land,forest,sky.sun,mask);
   const {visibility}=sunlight.uniforms;
-  const tiles=landscape(scene,land,mask,rig,forest,sky,alpine),trees=objects(scene,land,forest.firProfile,sky,forest.distant,tiles.surface.uniforms,tiles.surface);
+  const tiles=landscape(scene,land,mask,rig,forest,sky,alpine),trees=objects(scene,land,forest.firProfile,sky,forest.distant,tiles.surface.uniforms,tiles.surface,multisampled);
   const branches=branchShadows(renderer,scene,land,horizon,"coord=uv;vec2 habit=2.*fract(vec2(dot(instanceMatrix[3].xz,vec2(.1027,.0593)),dot(instanceMatrix[3].xz,vec2(.1741,.0851))))-1.;float phase=fract(dot(instanceMatrix[3].xz,vec2(.0791,.1367)));\n          float reach=.91+.18*fract(phase+dot(twigTip,vec3(3.7,9.1,5.3)));\n          vec3 root=twigRoot;\n          root.y+=(-.018+.101*habit.y)*(1.-root.y);\n          float taper=1.+.63*(twigRoot.y-.43)*habit.x;\n          float cant=sin(76.*root.y+habit.x*8.)*(1.-root.y);\n          root.y+=.013*cant;\n          root.xz*=1.+.16*cant;\n          vec3 shape=vec3(taper,1.+.18*habit.x+.11*cant,taper);\n          transformed=root+reach*shape*(transformed-twigRoot);\n          ");
   Object.assign(tiles.surface.uniforms,branches.uniforms);
   Object.assign(sunlight.uniforms,branches.uniforms);

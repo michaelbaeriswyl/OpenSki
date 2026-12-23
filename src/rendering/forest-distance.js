@@ -72,7 +72,7 @@ export function backdrop(land,line,add){
   }
 }
 
-export function distantForest(scene,land,profile,sky,horizon,surface){
+export function distantForest(scene,land,profile,sky,horizon,surface,multisampled){
   // One packed attribute per instance. The sign of the height selects
   // a clump or an individual stem, without a second draw call.
   const bins=new Map();
@@ -105,7 +105,10 @@ export function distantForest(scene,land,profile,sky,horizon,surface){
   const trees=new T.InstancedBufferAttribute(new Float32Array(count*4),4).setUsage(T.DynamicDrawUsage);
   geometry.setAttribute('tree',trees);
   const material=new T.ShaderMaterial({
-    name:'Distant spruce',alphaToCoverage:true,
+    // On single-sample screens, blend the same filtered coverage instead
+    // of switching an entire pixel on or off as a crown passes through it.
+    name:'Distant spruce',alphaToCoverage:multisampled,
+    transparent:!multisampled,depthWrite:multisampled,
     uniforms:{atlas:{value:forestAtlas(profile.value.image)},sun:sky.sun,noon:sky.noon,edFir:sky.edFir,
       horizon,relief:surface.relief},
     vertexShader:crownLightGLSL+`
@@ -114,7 +117,7 @@ export function distantForest(scene,land,profile,sky,horizon,surface){
       uniform float noon,edFir;
       uniform sampler2D horizon,relief;
       varying vec2 coord;
-      varying vec4 lighting;
+      varying mediump vec4 lighting;
       void main(){
         vec2 delta=tree.xz-cameraPosition.xz;
         float d=length(delta);
@@ -144,7 +147,7 @@ export function distantForest(scene,land,profile,sky,horizon,surface){
         vec3 right=vec3(viewMatrix[0].x,0.,viewMatrix[2].x);
         vec3 world=tree.xyz+right*(width*position.x);
         world.y+=h*(position.y*1.17+.37)+dot(gradient,right.xz)*width*position.x;
-        gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+        gl_Position=projectionMatrix*(viewMatrix*vec4(world,1.));
         float daylight=smoothstep(0.,.035,sun.y);
         float facing=position.x*dot(right,sun);
         float direct=daylight*(1.-shade)*smoothstep(-.07,.75,sun.y+.25*facing);
@@ -157,35 +160,30 @@ export function distantForest(scene,land,profile,sky,horizon,surface){
       uniform float noon;
       uniform sampler2D atlas;
       varying vec2 coord;
-      varying vec4 lighting;
+      varying mediump vec4 lighting;
       void main(){
-        vec4 tex=texture2D(atlas,coord,-.35);
-        float cover=smoothstep(.08,.49,tex.a)*lighting.a;
-        if(cover<.05)discard;
+        // A slightly coarser mip stabilizes subpixel branches. The broad
+        // coverage ramp keeps the snow fringe from flashing against the sky.
+        mediump vec4 tex=texture2D(atlas,coord,.14);
+        mediump float cover=smoothstep(0.,.77,tex.a)*lighting.a;
+        if(cover<.045)discard;
         float d=1./gl_FragCoord.w;
         float haze=.014+.49*smoothstep(1550.,9800.,d);
         // The filtered crown combines dark needles and bright snow. Recover
         // the covered area before shading it so the white tips survive at distance.
-        float tone=clamp(tex.g/max(.24,tex.a),0.,1.);
-        float snow=smoothstep(.085,.61,tone);
-        vec3 base=mix(vec3(.035,.058,.085),lighting.rgb*(.17+.72*tone),snow);
-        base=mix(base,lighting.rgb*vec3(.53,.65,.78),.155);
-        vec3 color=mix(base,mix(vec3(.26,.30,.42),vec3(.32,.49,.75),noon),haze);
+        mediump float tone=clamp(tex.g/max(.12,tex.a),0.,1.);
+        mediump float snow=smoothstep(.085,.61,tone);
+        mediump vec3 base=mix(vec3(.035,.058,.085),lighting.rgb*(.17+.72*tone),snow);
+        base=mix(base,lighting.rgb*vec3(.53,.65,.78),.155+.46*(1.-cover));
+        mediump vec3 color=mix(base,mix(vec3(.26,.30,.42),vec3(.32,.49,.75),noon),haze);
         gl_FragColor=vec4(color,cover);
         #include <colorspace_fragment>
       }`
   });
-  // Browsers can turn off multisampling under memory pressure.
-  // Fade through the outline of each crown on those devices.
-  material.onBeforeCompile=(shader,renderer)=>{
-    const gl=renderer.getContext();
-    if(gl.getParameter(gl.SAMPLES)<2){
-      shader.fragmentShader=shader.fragmentShader.replace('if(cover<.05)discard;',
-        'if(tex.a<.23+.77*(1.-lighting.a))discard; cover=1.;');
-    }
-  };
   const mesh=new T.Mesh(geometry,material);
-  mesh.name='Distant forest';mesh.frustumCulled=false;mesh.renderOrder=3;
+  mesh.name='Distant forest';mesh.frustumCulled=false;
+  // Blended crowns sit behind nearer glass and spray.
+  mesh.renderOrder=multisampled?3:-1;
   mesh.visible=false;scene.add(mesh);
   // A padded view lets small steering and camera movements reuse the
   // packed buffer. Cover 12 m of translation and .007 radians at 12 km.

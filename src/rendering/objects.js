@@ -17,11 +17,11 @@ export function sceneryClock(){
   };
 }
 
-export function objects(scene,land,profile,sky,horizon,surface,terrain){
+export function objects(scene,land,profile,sky,horizon,surface,terrain,multisampled){
   const light=surface?.field&&propLight(surface);
   const guides=markers(scene,land,light),towers=lifts(scene,land,sky,horizon,light);
   const forest=firs(scene,land,profile,sky,horizon),houses=chalets(scene,land,sky,light,terrain);
-  const distant=distantForest(scene,land,profile,sky,horizon,surface);
+  const distant=distantForest(scene,land,profile,sky,horizon,surface,multisampled);
   return (x,z,frustum,camera,state,seconds=state?.t,rider)=>{
     const changed=guides(x,z,state);
     distant(frustum,camera);towers(x,z);forest(frustum,camera,seconds,rider);houses(camera.x,camera.z,frustum);

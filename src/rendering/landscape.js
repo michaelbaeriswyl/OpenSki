@@ -543,6 +543,7 @@ float daylight=smoothstep(0.,.035,sun.y);
       #endif
       float enabled=min(edGrainNear,1.);
       float detailFade=mix(sourceFade,fine,enabled);
+      float powderMix=edPowder*coverage*snowDetail;
       float ripple=0.,rim=0.;
       if((coverage>0.&&snowDetail>0.)||(run>0.&&run<1.&&detailFade>0.)){
         // Fresh powder catches light in broad, wind-shaped pillows. Keep
@@ -605,7 +606,7 @@ float daylight=smoothstep(0.,.035,sun.y);
         // Snow fills small pockets of stone on gentler pitches. Retain
         // exposed cliffs, canopy shade and the original distant landscape.
 
-        col=mix(col,soft,edPowder*coverage*snowDetail);
+        col=mix(col,soft,powderMix);
         up=mix(up,powderUp,coverage);
       }
       // End powder
@@ -688,9 +689,13 @@ float daylight=smoothstep(0.,.035,sun.y);
       col*=1.+twilight-blocked*(.062+.14*shelter);
       col=mix(col,col*vec3(.86,.99,1.06)+vec3(.04,.065,.072),noon);
 
-      // Keep diffuse skylight under occluders. Overlapping silhouettes
-      // interrupt the same beam and must never multiply one another.
-      float litSnow=mix(wallSnow,1.-smoothstep(.02,.4,max(road,rock)*(1.-run)),edLakeLight*step(.0001,wet));
+      // Powder and grooming cover some of the stone. Keep the same snow
+      // fraction for shadows and reflections so shaded ledges have no halo.
+      float snowFraction=1.-rock*(1.-powderMix)*(1.-run);
+      float drySnow=min(snowFraction,1.-smoothstep(.02,.4,road*(1.-run)));
+      float surfaceSnow=min(drySnow,1.-smoothstep(.02,.4,wet));
+      float litSnow=mix(surfaceSnow,drySnow,edLakeLight*step(.0001,wet));
+      // Overlapping silhouettes interrupt the same beam only once.
       float occluded=max(blocked,max(nearFir*fir.x,shade.x)*daylight);
       col*=1.-litSnow*vec3(.272,.248,.217)*occluded;
       // Snow returns part of the sunlight seen by nearby banks. Keep it
@@ -776,7 +781,7 @@ float daylight=smoothstep(0.,.035,sun.y);
       col+=winter*smoothstep(160.,830.,dist)*litSnow*(1.-woods)*vec3(.08,.084,.135)*diffuse;
       // A compressed piste carries a tighter reflection than powder.
       // Filter the film with the existing snow grain and piste mask.
-      float film=wallSnow*(1.-woods)*(1.-smoothstep(85.,370.,dist))*mix(edPowderWet,edPisteWet,run);
+      float film=surfaceSnow*(1.-woods)*(1.-smoothstep(85.,370.,dist))*mix(edPowderWet,edPisteWet,run);
       float glancing=1.-clamp(-dot(ray,up),0.,1.);
       float fresnel=glancing*glancing;
       fresnel*=fresnel;
