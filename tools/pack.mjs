@@ -69,10 +69,15 @@ function metadata(pack,id){
     text(start.name,'start name');
   }
   check(new Set(pack.starts.map(s=>s.name)).size===pack.starts.length,'duplicate start name');
-  for(const key of ['overview','compactOverview'])if(pack[key]!==undefined){
+  for(const key of ['overview','compactOverview','reliefOverview'])if(pack[key]!==undefined){
     tuple(pack[key],4,key);
     const [l,t,r,b]=pack[key];
     check(pack[key].every(coordinate)&&l<r&&t<b,'invalid map extent');
+  }
+  if(pack.reliefOverview){
+    const [l,t,r,b]=pack.reliefOverview;
+    check(r-l===b-t&&r-l>=3,'3D map requires square bounds');
+    check(Number.isFinite(pack.reliefBase),'missing relief base elevation');
   }
   spawn(pack.summit,'summit');
   for(const label of list(pack.labels,'labels')){
@@ -103,6 +108,10 @@ export function validateLifts(data){
 }
 function features(data){
   validateLifts(data);
+  if(data.woodland50!==undefined){
+    const mask=data.woodland50;
+    check(typeof mask==='string'&&mask.length===60000&&!/[^A-Za-z0-9+/]/.test(mask),'woodland50 must encode 600 × 600 bits');
+  }
   const buildings=list(data.buildings,'buildings'),roofs=list(data.roofs,'roofs');
   check(buildings.length===roofs.length,'roof count must match building count');
   for(const [i,b] of buildings.entries()){

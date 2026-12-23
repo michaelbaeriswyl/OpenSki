@@ -170,7 +170,8 @@ function checkBackdrop(land){
 // Cancel matching oriented tile edges in 3D, leaving only the survey
 // boundary and the 50 m edge shared with the inner ring.
 function checkRidges(land){
-  const ridges=ridgeSplits(land.far),seams=new Set();
+  const ridges=ridgeSplits(land.far,land.horizon),seams=new Set();
+  assert.deepEqual(ridges,ridgeSplits(land.far),'Sampled heights and ridge splits changed');
   let area=0;
   function join(p,a,b){
     const key=i=>[p.getX(i),p.getY(i),p.getZ(i)].join();

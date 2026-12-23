@@ -1,3 +1,4 @@
+import {refitNormals} from './indexed-normals.js';
 import * as T from 'three';
 
 const size=250,cache=new Map();
@@ -135,6 +136,6 @@ export function stitchBackdrop(geo,parts,i,j,height,tiles){
   for(const p of patches){index.set(p.indices,offset);offset+=p.indices.length}
   geo.setIndex(new T.BufferAttribute(index,1));
   geo.deleteAttribute('normal');
-  geo.computeVertexNormals();
+  refitNormals(geo);
   return {geo,parts:patches};
 }

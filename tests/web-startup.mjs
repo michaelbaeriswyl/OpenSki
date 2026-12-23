@@ -29,14 +29,14 @@ async function checkWebKit() {
       layers.length = 0;
       await page.goto(url);
       await page.waitForSelector('#mountain.live');
-      assert.deepEqual(layers.sort(), ['/media/height.bin','/media/horizon.bin','/media/trees.bin','/media/water.bin']);
+      assert.deepEqual(layers.sort(), ['/media/fabric.bin','/media/height.bin','/media/horizon.bin','/media/lighting.bin','/media/spruce.bin','/media/structures.bin','/media/trees.bin','/media/water.bin']);
       await page.tap('#mapToggle');
       await page.tap('#start');
-      await page.waitForFunction(() => Number(document.getElementById('speed').textContent) > 0);
+      await page.waitForFunction(() => parseInt(document.getElementById('length').textContent) > 0);
       await page.tap('#pause');
       await page.waitForSelector('#resume');
       assert.deepEqual(errors, []);
-      console.log(visit, 'loaded four layers, skied and paused in WebKit');
+      console.log(visit, 'loaded eight layers, skied and paused in WebKit');
       await page.goto('about:blank');
     }
   } finally {
@@ -116,6 +116,6 @@ try {
 }
 const p75 = samples.map(s => s.ms).sort((a,b) => a-b)[14];
 console.log('Cold p75', p75, 'ms');
-assert.ok(samples.every(s => s.layers === 4 && s.menu > 0 && s.ms >= s.menu &&
+assert.ok(samples.every(s => s.layers === 8 && s.menu > 0 && s.ms >= s.menu &&
   s.transfer > 0 && s.encoded > 0 && s.encoded < 8_000_000), 'Check terrain requests and 8 MB limit');
 assert.ok(p75 <= 12000, 'Check the 12 second cold start target');

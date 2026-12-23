@@ -43,6 +43,7 @@ Use finite JSON numbers and plain text. Leave out angle brackets and control cha
 | `startHour` | Sets the local hour. Use a number from 6 to 18 in half-hour steps. `16.5` opens at 16:30. The default is `13`. |
 | `date` | Sets the date in `YYYY-MM-DD` format, from 1900 to 2099. The default is `2027-01-12`. |
 | `heightOffset` | Sets the offset in metres for `height` only. Omit it or use `0` for legacy packs. Set it to `2000` in the recipe for elevations above 3,276.7 m. |
+| `reliefOverview`, `reliefBase` | Enable a 3D start map with square bounds in the same order and a reference altitude in metres below the terrain. Omit both for a 2D map. |
 | `overview`, `compactOverview` | Set the opening map bounds as `[left,top,right,bottom]` inside the grid. Use `left < right` and `top < bottom`. |
 
 Players can change the time on the start screen. The pack sets the date.
@@ -89,6 +90,8 @@ Each step between neighbours must fit the range −32,768 to 32,767 decimetres.
 - The horizon and all other layers use absolute values.
 
 Sample the local grids at cell centres. The first 2 m cell starts at 0 m and has its centre at 1 m.
+The optional `features.json` field `woodland50` marks distant forest cover. It contains 600 × 600 bits in row order, least significant bit first in each byte, encoded as standard base64. Each 50 m cell extends east and south from the grid origin at (−12,000, −12,000) m. The central 6 km use the canopy layer. Packs without the mask use simulated distant stands.
+
 The horizon includes both endpoints at −27,000 and +33,000 m on each local axis.
 
 ## Vector layers

@@ -26,7 +26,7 @@
     "check:runs": "node tools/check-runs.mjs",
     "test:mountain": "node tests/mountain.mjs && node tests/creator-launch.mjs",
     "test:starts": "node tests/start-heading.mjs",
-    "check": "npm run test:starts && node tests/counts.mjs && node tests/gamepad.mjs && npm run check:mountains && node tests/pack.mjs && node tests/elevation.mjs && node tests/solar.mjs && node tests/vector-fields.mjs && npm run build && node tests/package.mjs && npm run test:licenses && node tests/simulation/run.mjs",
+    "check": "npm run test:starts && node tests/counts.mjs && node tests/gamepad.mjs && npm run check:mountains && node tests/pack.mjs && node tests/elevation.mjs && node tests/solar.mjs && node tests/vector-fields.mjs && node tests/scenery.mjs && npm run build && node tests/package.mjs && npm run test:licenses && node tests/simulation/run.mjs",
     "build:launch": "npm run build:pages && node tools/launch.mjs",
     "test:launch": "npm run build:launch && node tests/launch.mjs",
     "build:pages": "node tools/build-site.mjs --pages",

@@ -1,4 +1,4 @@
-import {receiveSun} from '../rendering/prop-shade.js';
+import {coatedMetal} from '../rendering/prop-shade.js';
 import {castStructure} from '../rendering/structure-shadows.js';
 import * as T from 'three';
 import {mergeGeometries} from 'three/addons/utils/BufferGeometryUtils.js';
@@ -21,11 +21,17 @@ export function supports(land,points){
 
 function model(){
   const core=[],detail=[];
-  const zinc=0x899499,bright=0xbdc7cc,iron=0x35434d,black=0x252c31,snow=0xe4edf7;
+  const zinc=0x899499,bright=0xbdc7cc,iron=0x35434d,black=0x252c31,pad=0xd34b1a,snow=0xe4edf7;
   function part(list,geometry,color,x,y,z,angle=0){
     geometry.rotateZ(angle);geometry.translate(x,y,z);
     const n=geometry.attributes.position.count,rgb=new Float32Array(3*n),c=new T.Color(color);
-    for(let i=0;i<n;i++)c.toArray(rgb,3*i);
+    const coat=new T.Uint8BufferAttribute(new Uint8Array(2*n),2,true);
+    const metal=color===bright?1:color===zinc?.85:color===iron?.53:0;
+    for(let i=0;i<n;i++){
+      c.toArray(rgb,3*i);
+      coat.setXY(i,metal,color===pad?1:0);
+    }
+    geometry.setAttribute('coating',coat);
     geometry.setAttribute('color',new T.BufferAttribute(rgb,3));list.push(geometry);
   }
   function box(list,color,x,y,z,w,h,d,angle){
@@ -36,7 +42,7 @@ function model(){
   }
   tube(core,0x888988,0,-.19,0,.61,.66,1.47);
   tube(core,zinc,0,5.58,0,.234,.423,10.46);
-  tube(core,0xd34b1a,0,1.4,0,.515,.535,1.95);
+  tube(core,pad,0,1.4,0,.515,.535,1.95);
   box(core,iron,0,10.58,0,5.90,.34,.51);
   box(core,snow,0,10.79,0,5.98,.095,.54);
   for(const h of [.62,2.23,4.24,8.42])tube(detail,iron,0,h,0,h<3?.54:.40,h<3?.54:.40,.065);
@@ -83,27 +89,48 @@ export function liftLayout(land){
 // thin powder cap into that pixel. A second line would flicker or double
 // the apparent diameter at flying distances.
 function frost(cables,lines,land,sky,horizon){
-  const height=lines.map(p=>p.y-land.height(p.x,p.z));
-  cables.geometry.setAttribute('clearance',new T.Float32BufferAttribute(height,1));
+  // Adjacent segments duplicate their shared endpoint. Average the
+  // tangent there so a reflection travels smoothly through the sag.
+  const frame=new T.BufferAttribute(new Float32Array(lines.length*4),4),axis=new T.Vector3();
+  for(let i=0;i<lines.length;i++){
+    const p=lines[i],a=i&~1,b=a+1;
+    const start=lines[a-1]===p?lines[a-2]:lines[a];
+    const end=lines[b+1]===p?lines[b+2]:lines[b];
+    axis.subVectors(end,start).normalize();
+    frame.setXYZW(i,axis.x,axis.y,axis.z,p.y-land.height(p.x,p.z));
+  }
+  cables.geometry.setAttribute('cableFrame',frame);
   cables.material.onBeforeCompile=shader=>{
-    Object.assign(shader.uniforms,{cableSun:sky.sun,cableHorizon:horizon});
+    Object.assign(shader.uniforms,{cableSun:sky.sun,cableHorizon:horizon,edCableWet:sky.edCableWet});
     shader.vertexShader=powderLightGLSL+`
       uniform vec3 cableSun;
       uniform sampler2D cableHorizon;
-      attribute float clearance;
+      uniform float edCableWet;
+      attribute vec4 cableFrame;
       varying vec4 cap;
+      varying vec3 cableReflection;
     `+shader.vertexShader.replace('#include <begin_vertex>',`
       #include <begin_vertex>
       float obstruction=textureLod(cableHorizon,position.xz/6000.,0.).r*63.75;
-      float lit=smoothstep(0.,.035,cableSun.y)*(1.-smoothstep(0.,2.5,obstruction-clearance));
+      float lit=smoothstep(0.,.035,cableSun.y)*(1.-smoothstep(0.,2.5,obstruction-cableFrame.w));
       vec3 snow=powderLight(1.,lit*smoothstep(-.07,.75,cableSun.y));
       vec3 eye=cameraPosition-position;
-      float above=eye.y/max(.01,length(eye));
-      cap=vec4(snow,.092*smoothstep(-.18,.63,above));
+      float range=length(eye);
+      eye/=max(.01,range);
+      cap=vec4(snow,.092*smoothstep(-.18,.63,eye.y));
+      // A cylinder can reflect the sun where the half vector lies
+      // across the wire. Integrate that highlight into the existing line.
+      vec3 h=eye+cableSun;
+      float along=abs(dot(h,cableFrame.xyz))/max(.08,length(h));
+      float streak=1.-smoothstep(.018,.19,along);
+      float rim=abs(dot(eye,cableFrame.xyz));
+      float wet=edCableWet*smoothstep(-.04,.09,cableSun.y)*(1.-smoothstep(50.,185.,range));
+      vec3 glint=mix(vec3(1.,.55,.26),vec3(1.,.94,.84),smoothstep(.06,.31,cableSun.y));
+      cableReflection=wet*(vec3(.026,.048,.077)*(.46+.88*rim*rim)+glint*lit*streak*.39);
     `);
-    shader.fragmentShader='varying vec4 cap;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
+    shader.fragmentShader='varying vec4 cap; varying vec3 cableReflection;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
-      diffuseColor.rgb=mix(diffuseColor.rgb,cap.rgb,cap.a);`);
+      diffuseColor.rgb=mix(diffuseColor.rgb,cap.rgb,cap.a)+cableReflection;`);
   };
 }
 
@@ -123,15 +150,23 @@ export function lifts(scene,land,sky,horizon,light){
     obj.position.set(x,y,z);obj.rotation.y=angle;obj.updateMatrix();
     steel.setMatrixAt(i,obj.matrix);return obj.matrix.clone();
   });
-  receiveSun(steel,light);receiveSun(wheels,light);
+  coatedMetal(steel,light);coatedMetal(wheels,light);
   castStructure(steel,wheels,cables);
   scene.add(steel,wheels);
+  const visible=new Int32Array(stations.length).fill(-1);
   return (x,z)=>{
-    let count=0;
+    let count=0,changed=false;
     for(let i=0;i<stations.length;i++){
       const p=stations[i];
-      if(Math.hypot(x-p.x,z-p.z)<164)wheels.setMatrixAt(count++,frames[i]);
+      if(Math.hypot(x-p.x,z-p.z)>=164)continue;
+      if(visible[count]!==i){
+        visible[count]=i;
+        wheels.setMatrixAt(count,frames[i]);
+        changed=true;
+      }
+      count++;
     }
-    wheels.count=count;wheels.instanceMatrix.needsUpdate=true;
+    wheels.count=count;
+    if(changed)wheels.instanceMatrix.needsUpdate=true;
   };
 }

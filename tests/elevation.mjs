@@ -24,6 +24,21 @@ async function check(source, side, absolute) {
   }
 }
 
+// One compact tile with a full-width escape, followed by empty groups.
+{
+  const tile = Buffer.alloc(68);
+  for (let i = 0; i < 16; i++) tile.writeUInt32LE(tile.length, 4 * i);
+  tile.set([128, 12, 1], 65);
+  const read = body => elevation(Buffer.concat([Buffer.of(2), gzipSync(body)]), 1, false);
+  assert.deepEqual(await read(tile), Int16Array.of(268));
+  await assert.rejects(read(tile.subarray(0, 63)), /Invalid elevation tiles/);
+  await assert.rejects(read(tile.subarray(0, -1)), /Invalid elevation tiles/);
+  for (const group of [1, 16, 255]) {
+    tile[64] = group;
+    await assert.rejects(read(tile), /Invalid elevation tiles/);
+  }
+}
+
 // Include wraparound, both escape boundaries, a row join and the last cell.
 const side = 256;
 const samples = new Int16Array(side ** 2);

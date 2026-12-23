@@ -41,9 +41,9 @@ function contactPoint({mesh,first,last,step,other},height,clearance){
 // would shift the entire wake sideways every time the rider steers.
 export function trackFront(path,s,bases,height,contact){
   const row=path[0];
-  if(!bases?.length||!row||row.skip||row.cut||s.v<.08||path.length<2||s.air||s.fall)return path;
+  if(!bases?.length||!row||row.skip||row.cut||(!s.skiSink&&(s.v<.08||path.length<2))||s.air||s.fall)return path;
   const noses=bases.map((base,i)=>{
-    const nose=contactPoint(base,height,.009+(s.powder||0));
+    const nose=contactPoint(base,height,s.skiSink?Infinity:.009+(s.powder||0));
     if(!nose)return null;
     const p=row.tracksXZ[i];
     const x=(p[6]+p[9])*.5,z=(p[8]+p[11])*.5;
@@ -75,5 +75,5 @@ export function trackFront(path,s,bases,height,contact){
     });
     return {...row,tracksXZ,paint,depth:row.depth.map(d=>d*opacity)};
   }
-  return [section(1,.12),section(.72,.88),...path];
+  if(s.skiSink)return [section(1,.025),section(.85,.90),...path];return [section(1,.12),section(.72,.88),...path];
 }

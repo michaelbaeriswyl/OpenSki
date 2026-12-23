@@ -11,6 +11,8 @@
   ],
   "sizeMetres": 6000,
   "overview": [900,1780,5120,5000],
+  "reliefOverview": [640,730,5260,5350],
+  "reliefBase": 730,
   "compactOverview": [1120,2000,5420,4660],
   "starts": [
     {
@@ -78,7 +80,7 @@
   ],
   "credit": "©swisstopo",
   "description": "Start high on Kaiseregg and follow the slopes down to the lake. Explore 6 × 6 km of the Swiss Prealps.",
-  "source": "swissALTI3D and swissTLM3D supply the terrain and lake outline. DHM25 fills in the distant ridgelines. swissSURFACE3D Raster gives tree cover and heights. swissBUILDINGS3D supplies building outlines and roofs. Winter sports railways supply lift alignments. We use OpenStreetMap to place roads and pistes and check the lake outline.",
+  "source": "swissALTI3D and swissTLM3D supply the terrain and lake outline. DHM25 fills in the distant ridgelines. swissTLMRegio supplies woodland boundaries beyond the local survey. swissSURFACE3D Raster gives tree cover and heights. swissBUILDINGS3D supplies building outlines and roofs. Winter sports railways supply lift alignments. We use OpenStreetMap to place roads and pistes and check the lake outline.",
   "layers": {
     "height": {
       "path": "mountains/schwarzsee/height.gz",
@@ -111,7 +113,7 @@
     "features": {
       "path": "mountains/schwarzsee/features.json",
       "provider": "swisstopo",
-      "sha256": "b7c5af455fc6f2d64758b62c1d5ab4aa454f0de62fa15bf4f9ea2eb282b87843"
+      "sha256": "419d5b8a212be45f77ce83079f7e547722dd0927f459e70e3894469724f50fba"
     },
     "pistes": {
       "path": "mountains/schwarzsee/pistes.json",

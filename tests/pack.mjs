@@ -76,6 +76,8 @@ try{
   reject(p=>delete p.layers.pistes,/seven layers/);
   reject(p=>p.layers.height.provider='',/provider/);
   reject(p=>p.layers.height.path='mountains/test-valley/../test-valley/height.gz',/expected mountains/);
+  reject(p=>p.reliefOverview=[0,0,500,600],/square bounds/);
+  reject(p=>delete p.reliefBase,/relief base/);
   reject(p=>p.overview=[100,100,0,0],/map extent/);
   reject(p=>p.starts.push(p.starts[0]),/duplicate start/);
   reject(p=>p.layers.height.sha256='0'.repeat(64),/sha256/);
@@ -107,6 +109,8 @@ try{
   for(const [key,bytes,reason] of [
     ['roads',encode({roads:[],origin:[pack.origin[0]+1,pack.origin[1]]}),/origin differs/],
     ['features',encode({...vectors.features,origin:null}),/origin/],
+    ['features',encode({...vectors.features,woodland50:'AA=='}),/woodland50/],
+    ['features',encode({...vectors.features,woodland50:'!'.repeat(60000)}),/woodland50/],
     ['height',gzipSync(overflow),/delta overflow/],
     ['height',gzipSync(Buffer.alloc(1)),/decoded byte count/],
     ['water',Buffer.concat([gzipSync(Buffer.alloc(4e6)),gzipSync(Buffer.alloc(5e6))]),/gzip member/],

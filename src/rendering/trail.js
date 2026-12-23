@@ -1,7 +1,22 @@
+import {powderFactor} from './powder-depth.mjs';
+import {skiWake,eject,edgeRoll,rollSnow} from '../rendering/edge-spray.mjs';
 import {boardSweep,trackFront} from './track-front.js';
 import {polePrints,poleScratches} from './pole-prints.js';
 import {loosePowder} from './snow-contact.js';
 import * as T from 'three';
+
+// Fixed, overlapping pockets of loose snow. Evaluate once per recorded
+// cross-section so the settled edge doesn't crawl between frames.
+function pocket(x,z){
+  const i=Math.floor(x),j=Math.floor(z),a=x-i,b=z-j;
+  const u=a*a*(3-2*a),v=b*b*(3-2*b);
+  const k=Math.imul(i,3793)+Math.imul(j,2153);
+  return (1-v)*(grain(k)*(1-u)+grain(k+3793)*u)+v*(grain(k+2153)*(1-u)+grain(k+5946)*u);
+}
+function grain(k){
+  const n=Math.imul(k^(k>>>15),0x45d9f3b);
+  return (n^(n>>>16))/2147483648;
+}
 
 // Spray uses recent timed samples. Tracks persist by distance along the run.
 export function trail(scene,height,random,light,deform,contact){
@@ -23,22 +38,38 @@ export function trail(scene,height,random,light,deform,contact){
   noise.wrapS=noise.wrapT=T.RepeatWrapping;noise.needsUpdate=true;
   const spray=new T.Mesh(cloud,new T.ShaderMaterial({
     transparent:true,depthWrite:false,defines:light?{LIT_PLUME:1}:{},
-    uniforms:{noise:{value:noise},snowLight:{value:light?.texture}},
+    uniforms:{edSprayLight:light?.brightness??{value:1},edSprayDensity:light?.density??{value:1},edSprayShade:light?.strength??{value:0},noise:{value:noise},snowLight:{value:light?.texture}},
     vertexShader:`attribute vec3 origin; attribute vec3 params; varying vec2 st; varying vec2 alpha, seed;
       #ifdef LIT_PLUME
         uniform sampler2D snowLight;
         attribute vec2 sourceUV;
-        varying vec3 sourceSnow;
+        varying vec3 sourceSnow; varying float incident; uniform float edSprayShade,edSprayLight,edSprayDensity;
       #endif
       void main(){
+        vec4 p=viewMatrix*vec4(origin,1.);
+        st=uv*2.-1.;
+        alpha=params.yz;
+        alpha.x*=alpha.y>1.?smoothstep(2.8,5.36,-p.z):smoothstep(.7,3.2,-p.z);
+        // A faded sprite can fill the entire viewport as it passes the
+        // camera. Clip all four vertices before rasterising any pixels.
+        if(alpha.x<=0.){
+          gl_Position=vec4(2.,2.,2.,1.);
+          return;
+        }
         #ifdef LIT_PLUME
-          sourceSnow=texture2D(snowLight,sourceUV).rgb;
+
+          vec4 localSnow=texture2D(snowLight,sourceUV);
+          sourceSnow=localSnow.rgb;
+          incident=localSnow.a;
         #endif
-        vec4 p=viewMatrix*vec4(origin,1.);st=uv*2.-1.; alpha=params.yz;seed=vec2(float(gl_InstanceID)*.571,float(gl_InstanceID)*.361);
-      alpha.x*=smoothstep(.7,3.2,-p.z);p.xy+=position.xy*params.x; gl_Position=projectionMatrix*p;}`,
+        seed=vec2(float(gl_InstanceID)*.571,float(gl_InstanceID)*.361);
+        p.xy+=position.xy*params.x;
+        if(alpha.y>1.)p.x+=st.y*.12*params.x*(fract(seed.x)-.5);
+        gl_Position=projectionMatrix*p;
+      }`,
     fragmentShader:`varying vec2 st; varying vec2 alpha, seed;
       #ifdef LIT_PLUME
-        varying vec3 sourceSnow;
+        varying vec3 sourceSnow; varying float incident; uniform float edSprayShade,edSprayLight,edSprayDensity;
       #endif
       uniform sampler2D noise;
       void main(){
@@ -46,34 +77,65 @@ export function trail(scene,height,random,light,deform,contact){
         float detail=texture2D(noise,seed+st*.054).r*.61+texture2D(noise,seed+st*.131).r*.39;
         vec3 tint=mix(vec3(.875,.919,.976),vec3(1.,1.,1.),clamp(.52+st.y*.34+.25*detail,0.,1.));
         #ifdef LIT_PLUME
-          float grain=alpha.y>1. ? 1.+.34*st.y+.42*(detail-.54) : 1.42+.8*detail;
-          tint=linearToOutputTexel(vec4(sourceSnow*grain,1.)).rgb;
+          float grain=alpha.y>1. ? 1.29+.43*st.y+.58*(detail-.54) : 1.28+.68*detail;
+          if(edSprayShade!=1.)tint=linearToOutputTexel(vec4(sourceSnow*grain,1.)).rgb;
         #endif
         float opacity=alpha.x*pow(1.-d,alpha.y);
-        if(alpha.y>1.)opacity*=.49+detail;
+        if(alpha.y>1.){
+          float billow=smoothstep(.17,.78,detail+.16*(1.-d));
+          opacity*=mix(.25,3.12,billow)*(1.-.22*st.y);
+          #ifdef LIT_PLUME
+            if(edSprayShade!=1.)tint=mix(tint,linearToOutputTexel(vec4(sourceSnow*1.62,1.)).rgb,.22*billow);
+          #endif
+        }
+
+        #ifdef LIT_PLUME
+        // Scale all channels together. Limit the brightest channel first
+        // so the sun cannot bleach a warm or cool plume towards white.
+        vec3 baseSnow=linearToOutputTexel(vec4(sourceSnow,1.)).rgb;
+        float peak=max(.001,max(baseSnow.r,max(baseSnow.g,baseSnow.b)));
+        float relief=clamp((grain-1.)*.74,-.16,.55);
+        float scatter=mix(.06,.105,incident)+relief*mix(.12,.17,incident);
+        float factor=min(1./peak,(1.+scatter)*edSprayLight);
+        opacity*=alpha.y>1.?edSprayDensity:pow(edSprayDensity,.6);
+        tint=mix(tint,baseSnow*factor,edSprayShade);
+        #endif
         gl_FragColor=vec4(tint,opacity);
       }`
-  }));spray.frustumCulled=false;scene.add(spray);
+  }));spray.frustumCulled=false;spray.name='Powder plume';scene.add(spray);
   // Paired lips and a blue shadow in loose snow, a light cool scratch
   // on corduroy. Per-vertex alpha lets old marks keep their own finish.
+  const trailTint=new T.Color();
   const palettes=[
-    [0xd6dfef,0xf8fcff,0x7289ad,0x98abca,0xf3f9ff,0xcbd6ed],
+    [0xd6dfef,0xffffff,0x6177a1,0x92a6ca,0xf8fcff,0xcbd6ed],
     [0xbdccde,0xd9e6ee,0x9aabbc,0xabbac9,0xd3e1eb,0xb3c3d3],
     [0xc6cad6,0xffe8d6,0x717e9b,0xadb2c3,0xe7deea,0xc7cee2]
   ].map(row=>row.map(hex=>new T.Color(hex)));
+  // Only the two middle vertices run under the base. This mask stays
+  // fixed as rows move, including on the wider snowboard strip.
+  const pressed=new T.BufferAttribute(new Uint8Array(width*rows),1);
+  for(let i=0;i<rows;i++){
+    pressed.array.fill(2,i*width,i*width+width);
+    pressed.array.fill(1,i*width+2,i*width+4);
+  }
+  // The two skis follow different positions but share colour and gaps.
+  // Upload one copy of those attributes, including after jumps and resets.
+  const color=new T.BufferAttribute(new Float32Array(width*rows*4),4);
+  const links=new T.BufferAttribute(new Uint16Array(width*rows*6),1);
   const tracks=[-1,1].map(side=>{
     const geo=new T.BufferGeometry();
     const position=new T.BufferAttribute(new Float32Array(width*rows*3),3);
-    const color=new T.BufferAttribute(new Float32Array(width*rows*4),4);
     geo.setAttribute('position',position);geo.setAttribute('color',color);
-    geo.setIndex(new T.BufferAttribute(new Uint16Array(width*rows*6),1));
+    geo.setAttribute('pressed',pressed);
+    geo.setIndex(links);
     const mesh=new T.Mesh(geo,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,transparent:true,opacity:1}));
     if(contact?.clip)mesh.material.onBeforeCompile=contact.clip;
-    mesh.frustumCulled=false;scene.add(mesh);return {geo,position,color,side,mesh};
+    mesh.frustumCulled=false;mesh.name='Cut track';scene.add(mesh);return {geo,position,color,side,mesh};
   });
   // Keep old impressions on the CPU for revisits. The two coloured
   // strips retain their existing vertex and draw-call budget.
-  const history=[],path=[],archive=[];
+  const samples=new Array(111);
+  const history=[],path=[],archive=[],wake=skiWake(height,contact);
   // Keep the nearest 40 m at full resolution. At the archive boundary,
   // remove a row only if its neighbours reproduce both tracks, including
   // the snow profile. Never merge across jumps, crashes or piste edges.
@@ -143,8 +205,8 @@ export function trail(scene,height,random,light,deform,contact){
         // Usually the first sample brackets the surface. A shallow shaft
         // can stay buried much farther, so continue up to the grip.
         let low=0,below=gap;
-        while(low<1.18){
-          const high=Math.min(1.18,low+.28);
+        const length=1.18*(s.visualScale??1);while(low<length){
+          const high=Math.min(length,low+.28);
           const above=tip.y-high*axis.y-height(x-high*axis.x,z-high*axis.z);
           if(above>=0){
             const shift=low+(high-low)*(-below)/(above-below);
@@ -202,7 +264,7 @@ export function trail(scene,height,random,light,deform,contact){
         center.setXYZ(k,x+c*across+d*back,y+.018+up,z+c*back-d*across);
         const size=mist?.09+.86*f:.012+.023*w;
         data.setXYZ(k,size*scale,(mist?.43:1)*(1-f/.28),mist?2.12:.45);
-        if(source)source.setXY(k,slot,i?.75:.25);
+        if(source)source.setXY(k,slot,i?.875:.625);
       }
     });
   }
@@ -227,44 +289,72 @@ export function trail(scene,height,random,light,deform,contact){
       const c=Math.cos(angle),d=Math.sin(angle);
       // Widen only the floor. Keep a narrow bank of displaced snow on
       // either side, even when the board slides almost fully sideways.
-      const waist=.16-.016*pack,lipWidth=.218-.055*pack,fade=.304-.129*pack;
+      const size=s.visualScale??1,waist=(.16-.016*pack)*size,lipWidth=(.218-.055*pack)*size,fade=(.304-.129*pack)*size;
       const sweep=base?Math.max(0,boardSweep(base,c,d)-waist):0;
       // Without a posed deck (standalone replays), estimate from brake.
       const band=board?(base?1:1+.8*Math.min(1,s.brake)):s.packed==null?1:1.17-.58*pack;
       const curve=board?[-fade,-lipWidth,-waist,waist,lipWidth,fade]:[-.13,-.084,-.044,.029,.075,.128];
       const dy=[.002,.019,.008,.007,.021,.002];
+      // Freeze the same drift sampled by the rider into each new cross-section.
+      // The mesh and the archived impression both use this row's depth.
+      const loose=loosePowder(pack);
+      const driftScale=s.packed!=null&&loose>0?1+loose*(powderFactor(s.x,-s.d)-1):1;
       const paint=new Float32Array(width*4);
       for(let i=0;i<width;i++){
         const edge=i===0||i===width-1;
-        const tint=s.packed==null?palettes[2][i]:palettes[0][i].clone().lerp(palettes[1][i],pack);
+        const tint=s.packed==null?palettes[2][i]:trailTint.copy(palettes[0][i]).lerp(palettes[1][i],pack);
         tint.toArray(paint,i*4);
-        paint[i*4+3]=s.packed==null?.496:(edge?.16:.43)*(1-.56*pack);
+        paint[i*4+3]=s.packed==null?.496:edge?.16*(1-.56*pack):T.MathUtils.lerp(.502,.1892,pack);
+        // Outside the short deformation patch, the strip carries the groove.
+        // Vary the compressed floor gently, keeping the lip highlights intact.
+        if(i===2||i===3)paint[i*4+3]*=1+.65*(driftScale-1);
       }
       // Throw a berm on the loaded side of the groove. In a turn the
       // outside ski carries more pressure. A board cuts with the uphill
       // edge. Freeze relief in the track row at the moment of contact.
       const steer=Math.min(1,s.v/8)*s.edge;
       const pressure=Math.min(1,.36*Math.abs(steer)+.42*s.brake+.87*s.landing);
+      // Lateral snow throw needs a resolved ski or board contact.
+      const looseEdge=s.bases?.length?(1-.86*pack)*Math.min(1,s.v/5):0;
+      const drift=.58*pocket(s.x*.71,-s.d*.71)+.42*pocket(s.x*1.8,-s.d*1.8);
       const depth=[];
       const tracksXZ=tracks.map(({side})=>{
         const load=pressure-(board?0:.31*side*steer);
-        depth.push((.015+.021*Math.max(0,load))*(1-.94*pack));
+        const clump=.6*drift+.4*pocket(s.x*2.9+side*47,-s.d*2.9);
+        depth.push((.015+.021*Math.max(0,load))*(1-.94*pack)*(1+.22*clump*looseEdge)*driftScale);
         return curve.flatMap((offset,i)=>{
           const outer=board?-Math.sign(offset)*steer:0;
           const relief=s.packed==null?0:load+.41*outer;
-          const jitter=random();
-          const w=board?offset*band+Math.sign(offset)*sweep+(i===0||i===5?(jitter-.5)*.008:0)
-            :side*(s.halfTrack??.154)+offset*band*(.74+.24*jitter+.058*relief);
-          const x=s.x+w*c,z=-s.d+w*d;
+          // Hold both running edges in place. The loaded outside bank
+          // spreads downwind, while the inside ski stays clear of it.
+          const sign=i<3?-1:1;
+          const push=Math.min(1,Math.max(0,-sign*steer)+.28*s.brake+.24*s.landing);
+          const outside=board||sign===side;
+          const spill=outside?looseEdge*(.12+push)*Math.max(.04,.68+1.06*clump)*1.0:0;
           const rim=i===1||i===4,floor=i===2||i===3;
+          const shift=floor?0:sign*size*spill*(rim?.044:.107);
+          const jitter=random();
+          const w=shift+(board?offset*band+Math.sign(offset)*sweep+(i===0||i===5?(jitter-.5)*.008:0)
+            :side*(s.halfTrack??.154)+offset*size*band*(.815+.09*clump+.058*relief));
+          const x=s.x+w*c,z=-s.d+w*d;
           const lip=rim&&s.packed!=null?.029-.041*pack:0;
           // Leave the compressed base above the terrain depth buffer.
           const clearance=base&&floor?.010:0;
-          const lift=clearance+(rim?.025:floor?-.007:0)*relief*(1-.94*pack);
-          return [x,height(x,z)+dy[i]+lip+lift+.005+random()*.008,z];
+          const lift=clearance+(rim?.031*spill:0)+(rim?.025:floor?-.007:0)*relief*(1-.94*pack);
+          // Raise the displaced lip with deeper cuts. Preserve the original
+          // clearance at the groove floor to avoid depth-buffer clipping.
+          const bankScale=rim?driftScale:1;
+          return [x,height(x,z)+dy[i]+lip*bankScale+lift*bankScale+.005+random()*.008,z];
         });
       });
       const {fall,poleTips,bases,...sample}=s;
+      sample.cuts=wake(s);
+      sample.roll=edgeRoll(s,height,contact);
+      sample.sinYaw=Math.sin(s.yaw);
+      sample.sinAngle=s.travel==null?0:sample.sinYaw;
+      sample.cosAngle=s.travel==null?1:Math.cos(s.yaw);
+      sample.dx=Math.sin(s.course??-s.yaw);
+      sample.dz=-Math.cos(s.course??-s.yaw);
       const distance=s.travel??s.d;
       const row={tracksXZ,depth,paint,distance,pack,sweep,x:s.x,z:-s.d,skip:!!(s.air||fall||s.sport==='flight')};
       const bare=contact&&!contact.snow(row.x,row.z);
@@ -296,7 +386,6 @@ export function trail(scene,height,random,light,deform,contact){
       if(contact)plant(s,sample.slot);
       // Give powder more volume around the boots and a little more lift.
       // Store both at emission so older spray survives a change of surface.
-      const loose=loosePowder(pack);
       const sizeScale=s.packed==null?1:1.18-.36*pack+.046*loose;
       const loft=s.packed==null?1:1.18-.36*pack+.022*loose;
       history.unshift({...sample,bare,sizeScale,loft,crashing:!!fall,y:height(s.x,-s.d)});
@@ -314,8 +403,29 @@ export function trail(scene,height,random,light,deform,contact){
     const live=trackFront(path,s,s.bases,height,contact);
     const compression=deform?.(live,s,archive);
     prints?.update(compression);scratches?.update(compression);
-    tracks.forEach(({geo,position,color},side)=>{
-      let n=0;
+    let n=0;
+    for(let j=0;j<live.length;j++){
+      const h=live[j];
+      color.array.set(h.paint,j*width*4);
+      if(j&&!h.skip&&!live[j-1].skip&&!live[j-1].cut&&live[j-1].distance-h.distance<5){
+        const index=links.array;
+        for(let i=1;i<width;i++){
+          const b=j*width+i,a=b-width;
+          index[n++]=a-1;index[n++]=a;index[n++]=b;
+          index[n++]=b;index[n++]=b-1;index[n++]=a-1;
+        }
+      }
+    }
+    function upload(attribute,length){
+      attribute.clearUpdateRanges();
+      attribute.addUpdateRange(0,length);
+      attribute.needsUpdate=true;
+    }
+    if(n){
+      upload(links,n);
+      upload(color,live.length*width*4);
+    }
+    tracks.forEach(({geo,position},side)=>{
       if(side&&s.sport==='board'){geo.setDrawRange(0,0);return}
       live.forEach((h,j)=>{
         position.array.set(h.tracksXZ[side],j*width*3);
@@ -324,28 +434,14 @@ export function trail(scene,height,random,light,deform,contact){
           const p=h.tracksXZ[side];
           for(let i=0;i<width;i++)position.array[(j*width+i)*3+1]-=compression(p[i*3],p[i*3+2]);
         }
-        color.array.set(h.paint,j*width*4);
-        if(j&&!h.skip&&!live[j-1].skip&&!live[j-1].cut&&live[j-1].distance-h.distance<5){
-          for(let i=1;i<width;i++){
-            const b=j*width+i,a=b-width;
-            const index=geo.index.array;
-            index[n++]=a-1;index[n++]=a;index[n++]=b;
-            index[n++]=b;index[n++]=b-1;index[n++]=a-1;
-          }
-        }
       });
       geo.setDrawRange(0,n);
-      if(n)for(const attribute of [geo.index,position,color]){
-        attribute.clearUpdateRanges();
-        attribute.addUpdateRange(0,attribute===geo.index?n:live.length*width*attribute.itemSize);
-        attribute.needsUpdate=true;
-      }
+      if(n)upload(position,live.length*width*3);
     });
-    const samples=[];
     let k=0;
     for(let j=0;j<=110;j++){
       while(k+1<history.length&&history[k].t>s.t-j*.01)k++;
-      samples.push(history[k]);
+      samples[j]=history[k];
     }
     // Finish the takeoff plume before skipping the particle buffers.
     // Keep recording history and tracks above for the next touchdown.
@@ -353,26 +449,51 @@ export function trail(scene,height,random,light,deform,contact){
       cloud.instanceCount=0;
       return;
     }
+    const elapsed=s.t-history.at(-1).t+.018;
     for(let i=0;i<count;i++){
-      const [a,b,c,d,e]=seeds[i],f=(s.t+a)%1,h=samples[Math.floor(f*100)];
+      const seed=seeds[i],f=(s.t+seed[0])%1,h=samples[Math.floor(f*100)];
+      const b=seed[1],c=seed[2],d=seed[3],e=seed[4];
+      // Reuse a share of the existing chip budget for the dense side roll.
+      if(i>=1490&&h.roll&&f<.32&&f<=elapsed){
+        rollSnow(h.roll,h,i,f,b,c,d,e,center,data,source);
+        continue;
+      }
+      if(s.edgeSpray&&h.cuts){
+        if(f>elapsed)data.setXYZ(i,0,0,0);
+        else eject(h.cuts,h,i,f,b,c,d,e,center,data,source);
+        continue;
+      }
       const force=Math.min(1.43,(.33+.75*Math.abs(h.edge)+.42*h.brake+.92*h.landing)*Math.min(1,h.v/8));
       const mist=i<890,side=e>.5?1:-1;
-      if(source)source.setXY(i,h.slot??0,side<0?.25:.75);
-      const drag=1-Math.exp(-3.1*f);
+      if(source)source.setXY(i,h.slot??0,side<0?.125:.375);
+      const drag=1-Math.exp(-1.75*f);
       // A snowplow sheds powder out past its tails. Split the plume so
       // the skis stay visible through the spray in the chase camera.
-      const spread=(h.halfTrack??.154)-.154;
+      const spread=(h.halfTrack??.154*(h.visualScale??1))-.154;
       // On touchdown the skis push snow outwards. Keep the centre of
       // the wake readable even in shadow without reducing the spray count.
       const fan=h.sport==='board'?.38*Math.min(1,h.brake):.21*h.landing;
       const fluff=h.sizeScale;
-      const lateral=side*(.145+spread+fan*b+drag*(b*(1.54+.52*(1-(h.packed??1)))*force*fluff+spread*5))-h.edge*1.69*drag;
-      const angle=h.travel==null?0:h.yaw;
-      const x=h.x+lateral*Math.cos(angle)+(light?.16:-.22)*Math.sin(h.yaw);
-      const y=h.y+.031+f*(1.4+c*3.34)*force*h.loft-f*f*(mist?3.43:5.28);
-      center.setXYZ(i,x-f*d*3.88*Math.sin(angle),y,-h.d+.16*Math.cos(angle)-lateral*Math.sin(angle)-f*d*3.88*Math.cos(angle));
-      const size=mist?(.22+f*1.47)*(.41+e*.69):.007+.027*d*d;
-      data.setXYZ(i,size*fluff,h.air||h.bare||f>s.t?0:(mist?.343-spread*1.18:1)*force*fluff*(mist&&h.crashing?.62:1)*(1-f)**2.15,mist?2.12:.45);
+      // Snow from the loaded edge leaves in a fan. The fine cloud
+      // follows the edge while heavier fragments settle sooner.
+      const load=Math.min(1,Math.abs(h.edge)+.58*h.brake+.7*h.landing);
+      const outside=Math.min(1,Math.max(0,-side*h.edge));
+      const plume=mist?load*loosePowder(h.packed??1):0;
+      // As the fine cloud expands, spread the same snow over more area.
+      const expansion=1+.48*plume*drag;
+      const lateral=side*(.145+spread+fan*b+drag*(b*(1.54+.52*(1-(h.packed??1)))*force*fluff+spread*5))-h.edge*1.36*drag+side*plume*drag*(.28+outside*.44)*b;
+      const x=h.x+lateral*h.cosAngle+(light?.16:-.22)*h.sinYaw;
+      const y=h.y+.031+f*(1.37+c*3.14)*force*h.loft*(1-.035*plume+.04*outside+.08*h.landing)-f*f*(mist?3.43:5.28);
+      // Larger crystals and the trailing mist settle into a low roll.
+      const settling=mist?Math.max(0,Math.min(1,(f-.36)*6)):0;
+      // Turbulence rolls off below the knee. A few heavy grains pass
+      // through the plume. Keep the crest clear of the rider's back.
+      const rise=Math.max(0,y-h.y-.44);
+      const rolling=y-settling*.52*Math.max(0,y-h.y-.14)
+        -(mist?rise*rise/(rise+.32):0);
+      center.setXYZ(i,x-f*d*3.88*h.sinAngle,rolling,-h.d+.16*h.cosAngle-lateral*h.sinAngle-f*d*3.88*h.cosAngle);
+      const size=mist?(.22+f*1.47)*(.49+d*.55)*expansion:.006+.021*d*d;
+      data.setXYZ(i,size*fluff,h.air||h.bare||f>s.t?0:(mist?(.343-spread*1.18)/(expansion*expansion):1)*force*fluff*(mist&&h.crashing?.62:1)*(1-f)**2.15,mist?2.12:.45);
     }
     scatter(s.t);
     if(source)source.needsUpdate=true;

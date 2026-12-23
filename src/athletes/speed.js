@@ -1,8 +1,9 @@
 import * as T from 'three';
 import {launchShape} from './inflate.js';
 import {fabricPose} from './touchdown.js';
+import {coatedFinish} from '../rendering/ski-kit.mjs';
 import {makeRider} from './rider.js';
-import {canopyMaterial,fabric} from './wing.js';
+import {canopyMaterial,fabric,harnessPack} from './wing.js';
 import {arc,drawLines,speedBrake,speedGrip,speedRing,speedSlack,speedPivot,speedScale} from './canopy.js';
 
 // Solve both sleeves around a raised control grip. The handle tracks the
@@ -43,12 +44,17 @@ export function makeSpeed(mount,bind,sunGLSL,land){
   lines.name='Speed suspension';lines.frustumCulled=false;
   mount.add(lines);
   const body=mount.getObjectByName('shell'),up=new T.Vector3(0,1,0);
+  // The flight pack belongs to the harness, independent of the optional
+  // ski pack. Keep it clear of the hood and the hips during launch.
+  body.add(harnessPack(true));
   const strap=new T.CylinderGeometry(.014,.014,1,7);
-  const webbing=new T.MeshStandardMaterial({color:0x30282b});
+  const webbing=coatedFinish({color:0x30282b},.61);
   const risers=[-1,1].map(side=>{
     // Run the webbing from the outside of the hip up the front of
     // the pack strap. The free riser continues ahead of the sleeve.
-    const hip=new T.Vector3(side*.21,-.04,-.09);
+    // Seat the fixed end inside the fitted hem, keeping the riser guide
+    // and suspension line endpoints in their original positions.
+    const hip=new T.Vector3(side*.154,-.04,-.076);
     const guide=new T.Vector3(side*.17,.54,-.15);
     const belt=new T.Mesh(strap,webbing);
     belt.name='Speed harness';

@@ -1,5 +1,5 @@
 // Exercise the packaged game with a standard pad. Only the input device is
-// mocked in the default run. Read flight clearance, direction and speed from the normal HUD.
+// mocked in the default run. Read flight clearance, direction and distance from the HUD.
 import assert from 'node:assert/strict';
 import {pathToFileURL} from 'node:url';
 import {chromium} from 'playwright';
@@ -50,7 +50,7 @@ try{
     if(parseInt(document.querySelector('#length').textContent)>=30)
       return parseInt(document.querySelector('#down').textContent);
   })).jsonValue();
-  await page.goto(pathToFileURL('.build/openski.html').href);
+  await page.goto(pathToFileURL('dist/index.html').href);
   // Software WebGL can take longer to compile the first scene on a hosted runner.
   // Keep the shorter input timeout for the actual controller interactions.
   await page.locator('#mountain.live').waitFor({timeout:90000});
@@ -78,7 +78,7 @@ try{
   for(let i=0;i<4;i++)await tap(12);
   await tap(15);assert.equal(await selection(),'board');
   for(let i=0;i<3;i++)await tap(13);
-  await tap(0);assert.ok(await page.isVisible('#map'));
+  await tap(0);assert.ok(await page.isVisible('#mountainMap canvas'));
   await tap(0);await mode('ski');
   assert.equal(await page.textContent('#help span:nth-child(2)'),'RT Pump');
   await tap(9);await mode('paused');await tap(13);await tap(15);await tap(0);await mode('map');
@@ -93,8 +93,8 @@ try{
   await tap(9);await mode('paused');await tap(13);await tap(15);await tap(0);await mode('map');
   for(let i=0;i<3;i++)await tap(12);
   await tap(14);assert.equal(await selection(),'flight');
-  await tap(2);assert.ok(await page.isVisible('#map'));
-  await tap(2);assert.ok(!await page.isVisible('#map'));
+  await tap(2);assert.ok(await page.isVisible('#mountainMap canvas'));
+  await tap(2);assert.ok(!await page.isVisible('#mountainMap canvas'));
   await tap(9);await tap(9);await mode('ski');
   assert.ok(!await page.isVisible('#help'));
   assert.equal(await page.textContent('#measure'),'Clearance');
@@ -117,10 +117,30 @@ try{
   await tap(2);await mode('route');
   await tap(1);await mode('ski');
 
+  // Let the wing settle, then average the whole-metre distance over two seconds.
+  // Match frameClock's 120 ms cap when software rendering stalls a frame.
+  const flightSpeed=()=>page.evaluate(async()=>{
+    const frame=()=>new Promise(resolve=>requestAnimationFrame(resolve));
+    const distance=()=>parseInt(document.querySelector('#length').textContent);
+    let last=await frame();
+    async function advance(ms){
+      let elapsed=0;
+      while(elapsed<ms){
+        const now=await frame();
+        elapsed+=Math.min(120,now-last);
+        last=now;
+      }
+      return elapsed;
+    }
+    await advance(1500);
+    const start=distance(),elapsed=await advance(2000);
+    return (distance()-start)*3600/elapsed;
+  });
   await set([7]);
-  await page.waitForFunction(()=>Number(document.querySelector('#speed').textContent)>40);
+  assert.ok(await flightSpeed()>40,'RT speed bar did not accelerate above 40 km/h');
   await set([6]);
-  await page.waitForFunction(()=>Number(document.querySelector('#speed').textContent)<26);
+  const braked=await flightSpeed();
+  assert.ok(braked>0&&braked<26,'LT did not slow flight below 26 km/h');
   await set([],.65);
   await page.waitForFunction(()=>parseInt(document.querySelector('#miniButton').ariaDescription.split(' ')[1])>290);
   await tap(3);assert.ok(await reading('#length')<10,'controller restart');

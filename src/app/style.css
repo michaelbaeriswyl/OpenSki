@@ -53,26 +53,20 @@ button.go:hover{background:#c53014}
    filtering the moving WebGL frame. Full stats live in Pause. */
 .sr{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
 body{--glass:rgba(17,28,50,.66);--glass-line:#ffffff36}
-#hud{--inset:20px;color:white}
-#readings,#tools,#help,#touch button{background:var(--glass);border:1px solid var(--glass-line);border-radius:24px;color:white}
-#readings,#tools{position:absolute;top:var(--inset);height:46px;white-space:nowrap}
-#tools{right:var(--inset);gap:0}
+#hud{--inset:20px;--top:max(var(--inset),env(safe-area-inset-top));color:white}
+#tools,#help,#touch button{background:var(--glass);border:1px solid var(--glass-line);border-radius:24px;color:white}
+#tools{position:absolute;left:max(var(--inset),env(safe-area-inset-left));top:var(--top);gap:0;white-space:nowrap}
 #tools button{border:0;background:transparent;border-radius:24px;min-width:44px;height:44px;padding:0 12px}
 #tools button:hover,#touch button[data-held]{background:#182744d9}
 #tools svg{width:20px;display:block;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none}
 #audio[aria-pressed=true] .off,#audio[aria-pressed=false] .on{display:none}
-#readings{left:var(--inset);padding:0 15px;gap:13px;font-size:12px;font-weight:500;font-variant-numeric:tabular-nums}
-#speed{display:inline-block;min-width:2ch;text-align:right;font-size:23px;letter-spacing:-.6px}
-#vertical:not(.sr){padding-left:12px;border-left:1px solid #fff5}
-#down{font-size:15px;margin-left:3px}
 #help{display:flex;align-items:center;justify-content:center;gap:18px;font-size:12px;
  position:absolute;bottom:40px;left:50%;transform:translateX(-50%);padding:9px 16px;opacity:0;pointer-events:none;white-space:nowrap}
 #help[hidden]{display:none}
 kbd{font:inherit;font-weight:700;margin-right:2px}
-#miniButton{--size:124px;position:absolute;right:var(--inset);bottom:48px;
+#miniButton{--size:124px;position:absolute;top:var(--top);right:max(var(--inset),env(safe-area-inset-right));
  width:var(--size);height:var(--size);border-radius:50%;overflow:visible;
  background:var(--glass);border:1px solid var(--glass-line);padding:0;box-shadow:0 3px 14px #12233c30}
-@media(pointer:coarse),(max-width:800px){#miniButton{bottom:103px}}
 #miniButton:focus-visible,#miniButton:hover{outline:2px solid white;outline-offset:2px}
 #mini{display:block;width:100%;height:100%;border-radius:50%}
 #touch{display:none;position:absolute;bottom:max(36px,env(safe-area-inset-bottom) + 8px);
@@ -97,13 +91,9 @@ body[data-mode=ski],body[data-mode=ski] :is(#mountain,#hud,#hud *){
 #metrics{margin:8px 0 0;padding-top:7px;font-size:9px}
 #metrics b{font-size:16px;margin:2px 0}
 #hud{--inset:10px}
-#readings{gap:8px;padding:0 11px;font-size:11px}
-#speed{font-size:20px}
-#vertical:not(.sr){padding-left:7px}
-#miniButton{--size:84px;top:68px;bottom:auto}
+#miniButton{--size:84px}
 .label{font-size:11px}
 }
-@media(max-width:440px){#vertical:not(.sr){position:absolute;left:0;top:50px;border:0;background:var(--glass);border-radius:16px;padding:6px 10px}}
 @media(max-width:345px){#touch{gap:3px;left:5px;right:5px}}
 
 @media(max-width:440px){#finish{display:none}#touch button{padding:0 6px;font-size:12px}}
@@ -144,15 +134,38 @@ body[data-mode=ski],body[data-mode=ski] :is(#mountain,#hud,#hud *){
 }
 
 
-/* The opening scene is the 13:00 summit run captured in Three.js. */
+/* The still is a 2560 by 1520 capture at the opening camera angle.
+   Keep its subject at the same point as the live view beside the card. */
 body[data-mode=map],body[data-mode=loading]{
   background-color:#b2cbe5;
   background-image:url("data:image/jpeg;base64,/* SUMMIT */"),
     radial-gradient(ellipse at 60% 84%,#fff4ea 0%,transparent 46%),
     linear-gradient(#5a9ce9,#bfdcf6 30%,#81a3c7 46%,#dce6f2);
-  background-position:60% 60%,center,center;
-  background-size:cover;
+  --frame:100dvh;
+  --focus:max(67vw,calc(50vw + 208px + clamp(12px,3vw,58px)));
+  --photoWidth:max(calc(var(--frame)*2560/1520),calc(var(--focus)/.69),calc((100vw - var(--focus))/.31));
+  --photo:calc(var(--photoWidth)*1520/2560);
+  background-position:calc(var(--focus) - var(--photoWidth)*.69) calc((var(--frame) - var(--photo))*.53),center,center;
+  background-size:auto var(--photo),cover,cover;
   background-repeat:no-repeat;
+}
+@media(max-width:740px) and (orientation:portrait){
+  body:is([data-mode=map],[data-mode=loading]){
+    --frame:max(120px,100dvh - 373px);
+    --focus:67vw;
+    background-color:#e7eaf1;
+  }
+  body:is([data-mode=map],[data-mode=loading])::before{
+    content:"";position:absolute;inset:0;pointer-events:none;
+    background:linear-gradient(110deg,#e8e8ea,#8b9ab5);
+    mask-image:linear-gradient(transparent calc(var(--frame) - 32px),black var(--frame));
+  }
+}
+@media(max-width:740px) and (orientation:portrait) and (max-height:740px){
+  body:is([data-mode=map],[data-mode=loading]){--frame:max(120px,100dvh - 345px)}
+}
+@media(max-width:740px) and (orientation:landscape),(max-height:540px) and (orientation:landscape){
+  body:is([data-mode=map],[data-mode=loading]){--focus:max(67vw,calc(50vw + min(160px,24vw) + 4px))}
 }
 body{height:100dvh}
 body[data-mode=loading] #loading{
@@ -162,11 +175,12 @@ body[data-mode=loading] #loading{
   padding:11px 18px;font-size:14px;font-weight:600;line-height:1.4;
 }
 #loading button{min-height:44px;padding:0 16px;border-radius:14px;background:white;color:#222b44;font-weight:700}
-#loading:not(.failed)::before{
-  content:"";width:13px;height:13px;border:2px solid #ffffff56;border-top-color:#ff854e;border-radius:50%;
+#mapToggle:disabled::after{
+  box-sizing:border-box;height:1em;background:none;clip-path:none;border-radius:50%;
+  border:2px solid #ffffff55;border-top-color:currentColor
 }
 @media(prefers-reduced-motion:no-preference){
-  #loading::before{animation:spin .95s linear infinite}
+  #mapToggle:disabled::after{animation:spin .95s linear infinite}
 }
 @keyframes spin{to{transform:rotate(360deg)}}
 #setup{display:none}
@@ -203,7 +217,9 @@ body[data-mode=map] #setup{
 #hour{accent-color:#df592e;margin:0 4px}
 #timeLabel{width:40px;color:#262e49}
 #mapToggle,#start{width:100%;min-height:46px;margin:16px 0 0;border-radius:13px;padding:13px 10px;font-size:16px;background:#cc4423}
-#mapToggle:hover,#start:hover{background:#b43619}
+#mapToggle:disabled{opacity:1;background:#39445b}
+body[data-mode=map]:has(#mapToggle:disabled) #ambience{display:none}
+#mapToggle:enabled:hover,#start:hover{background:#b43619}
 #mapToggle,#start{display:flex;align-items:center;justify-content:center;gap:6px}
 #mapToggle::after,#start::after{content:"";flex:none;width:1em;height:.9em;background:currentColor;
   clip-path:polygon(0 44%,79% 44%,48% 9%,57% 0,100% 50%,57% 100%,48% 91%,79% 56%,0 56%)}
@@ -250,7 +266,6 @@ header.soloOnly{display:flex;align-items:center;gap:11px;margin-bottom:10px}
 }
 @media(max-width:740px) and (orientation:portrait){
  body[data-mode=map] #setup{display:flex;flex-direction:column-reverse;left:50%;top:auto;bottom:21px;transform:translateX(-50%);width:min(430px,calc(100% - 20px));gap:9px;right:auto}
- body[data-mode=map],body[data-mode=loading]{background-position:68% center,center,center}
  #planner{padding:16px 18px 10px;max-height:calc(100dvh - 34px);border-radius:18px}
  #planner h1{font-size:32px;letter-spacing:-1.7px}
  #planner h1 svg{width:37px}
@@ -280,6 +295,17 @@ header.soloOnly{display:flex;align-items:center;gap:11px;margin-bottom:10px}
  #details #start{margin-top:5px;font-size:14px}
  #planner #sports button{font-size:12px}
  #planner #sports svg{display:none}
+}
+
+@media(max-height:460px) and (orientation:landscape){
+  #planner h1{font-size:26px}
+  #planner h1 svg{width:30px}
+  #pitch{margin:4px 0;font-size:12px}
+  .region{padding:5px 0}
+  #planner #sports,#jackets{margin-bottom:5px}
+  #planner #sports button{padding:6px 0}
+  #mapToggle{margin-top:6px;padding:9px 0}
+  #creditsButton{padding-top:5px}
 }
 
 #credits{--gap:clamp(18px,4vw,30px);padding:0 var(--gap) var(--gap);border-radius:20px;color:#262e49;background:#fffbf7;overflow-wrap:anywhere;scroll-padding-top:82px}
@@ -322,6 +348,12 @@ body[data-mode=map]:not(.mapping) #ambience{display:flex}
 #ambience svg{width:20px;height:20px;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:2;fill:none}
 #ambience [aria-pressed=true] .off,#ambience [aria-pressed=false] .on{display:none}
 body[data-mode=map] #mountain.live{display:block;pointer-events:none}
+@media(prefers-reduced-motion:no-preference){
+  body[data-mode=map] #mountain.live{animation:revealSummit .36s ease-out}
+  #mapToggle{transition:background-color .2s}
+  body[data-mode=map] #ambience{animation:revealSummit .22s ease-out}
+}
+@keyframes revealSummit{from{opacity:0}to{opacity:1}}
 
 /* Reuse the planner map without replacing the last rendered frame. */
 .routeOnly{display:none}
@@ -360,4 +392,40 @@ body[data-controller][data-mode=map].mapping #map::after{
   content:"";position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:750;
   width:10px;height:10px;border:2px solid white;box-shadow:0 0 0 2px #192d4b;
   background:#ff6937;border-radius:50%;pointer-events:none
+}
+#map .label{font-size:13px;text-shadow:0 0 3px white,0 0 3px white,0 0 4px white,0 0 4px white;color:#112940}
+#map .label.lake{color:#134766;letter-spacing:1px;font-size:12px}
+#map .label.minor{display:block}
+#map .label small{font-weight:700;font-size:.95em}
+#map .above div{transform:translate(-50%,calc(-100% - 8px))}
+#map .west div{transform:translate(calc(-100% - 11px),0)}
+#map .peak div{transform:translate(-65%,5px)}
+#map .pin #pinName{white-space:pre;text-align:center;top:-47px;font-size:11px;line-height:14px;padding:5px 9px}
+#map .leaflet-control-zoom{border:0;border-radius:10px;overflow:hidden;box-shadow:0 2px 8px #24335340}
+@media(max-width:600px){
+ #map .label,#map .label.lake{font-size:11px}
+ #map .pin #pinName{font-size:10px}
+}
+
+#views:not([hidden]){display:flex;background:#e7e9ef;border-radius:12px;padding:3px;margin-left:auto;flex-shrink:0}
+#views button{border:0;background:none;color:#505a72;font-size:13px;font-weight:700;padding:7px 12px;border-radius:9px;line-height:1.2}
+#views button[aria-pressed=true]{color:#222b44;background:white;box-shadow:0 1px 5px #23395421}
+#views button:focus-visible{outline:2px solid #cc4423}
+#mountainMap{position:relative;flex:1 0 208px;min-height:208px;isolation:isolate;border-radius:15px;outline:1px solid #2430451c;overflow:hidden}
+body #details #map.inactive{display:none}
+@container(max-width:420px){
+ #details #runLabel{font-size:21px}
+ #views button{font-size:12px;padding:8px 10px}
+ #details header.soloOnly{gap:8px}
+}
+@container(max-width:320px){
+ #details #runLabel{font-size:18px}
+ #details header.soloOnly{gap:5px}
+ #views button{padding:8px}
+}
+@media(max-width:740px) and (orientation:landscape),(max-height:540px) and (orientation:landscape){
+ #mountainMap{grid-column:1;grid-row:1/-1;height:100%;min-width:0}
+ #details #runLabel{font-size:clamp(15px,2.5vw,20px)}
+ #details header.soloOnly{gap:5px}
+ #views button{font-size:12px;padding:7px}
 }

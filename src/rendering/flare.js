@@ -1,3 +1,4 @@
+import {aperture} from './aperture.js';
 import * as T from 'three';
 import {Lensflare,LensflareElement} from 'three/addons/objects/Lensflare.js';
 
@@ -20,37 +21,44 @@ export function optics(scene,land){
   const texture=new T.DataTexture(rgba,size,size);
   texture.magFilter=texture.minFilter=T.LinearFilter;
   texture.needsUpdate=true;
-  const elements=[[1.26,0,0xffb265,.19],[.18,.37,0xfc8249,.075],[.31,.74,0x78b6bf,.051]].map(([scale,d,color,k])=>{
+  const elements=[[.82,0,0xffce95,.026],[.14,.37,0xfc8249,.042],[.24,.74,0x78b6bf,.032]].map(([scale,d,color,k])=>{
     const tint=new T.Color(color).multiplyScalar(k);
     const element=new LensflareElement(texture,128,d,tint.clone());
     lens.addElement(element);
-    return {element,scale,tint};
+    return {element,scale,tint,d};
   });
   // One broad, broken spectral arc around the reflected disc. Encode
   // smooth bands directly so the texture stays stable on high-DPI screens.
   const arcSize=256,colors=new Uint8Array(arcSize*arcSize*4);
-  for(let j=0;j<arcSize;j++)for(let i=0;i<arcSize;i++){
+  let angle,spread;
+  function spectrum(o){
+    if(!o.spectrum||angle===o.arcAngle&&spread===o.arcWidth)return;
+    angle=o.arcAngle;spread=o.arcWidth;
+    const c=Math.cos(angle*Math.PI/180),s=Math.sin(angle*Math.PI/180);
+    for(let j=0;j<arcSize;j++)for(let i=0;i<arcSize;i++){
     const x=(i+.5)*2/arcSize-1,y=(j+.5)*2/arcSize-1;
     const r=Math.hypot(x,y),offset=(j*arcSize+i)*4;
-    const band=(centre,width)=>Math.exp(-(((r-centre)/width)**2));
+    const channel=v=>Math.min(255,Math.round(v));const band=(centre,width)=>Math.exp(-(((r-centre)/(width*spread))**2));
     const rim=band(.74,.13),warm=band(.48,.025);
-    colors[offset]=Math.round(210*band(.805,.046)+44*rim+180*warm);
-    colors[offset+1]=Math.round(145*band(.745,.046)+59*rim+52*warm);
-    colors[offset+2]=Math.round(135*band(.685,.055)+45*rim+27*warm);
-    colors[offset+3]=Math.round(255*T.MathUtils.smoothstep(-.72*x-.69*y,-.26,.79));
+    colors[offset]=channel(210*band(.805,.046)+44*rim+180*warm);
+    colors[offset+1]=channel(145*band(.745,.046)+59*rim+52*warm);
+    colors[offset+2]=channel(135*band(.685,.055)+45*rim+27*warm);
+    colors[offset+3]=Math.round(255*T.MathUtils.smoothstep(-.72*(x*c+y*s)-.69*(y*c-x*s),-.26,.79));
+  }
+    rainbow.needsUpdate=true;
   }
   const rainbow=new T.DataTexture(colors,arcSize,arcSize);
   rainbow.magFilter=rainbow.minFilter=T.LinearFilter;rainbow.needsUpdate=true;
   const arc=new LensflareElement(rainbow,128,.94);
   lens.addElement(arc);
-  scene.add(lens);
+  const drawAperture=aperture(lens);scene.add(lens);
   const pixel=new T.Vector3(),direction=new T.Vector3(),forward=new T.Vector3();
-  return (camera,height,sun,glow)=>{
-    if(sun.y<=0){lens.visible=false;return}
+  return (camera,height,sun,opt)=>{const glow=opt.flare;
+    if(!glow||sun.y<=0){lens.visible=false;return}
     direction.copy(sun).normalize();
     lens.position.copy(camera.position).addScaledVector(direction,40000);
     pixel.copy(lens.position).project(camera);
-    const fade=1-T.MathUtils.smoothstep(Math.max(Math.abs(pixel.x),Math.abs(pixel.y)),.73,.945);
+    const fade=1-T.MathUtils.smoothstep(Math.max(Math.abs(pixel.x),Math.abs(pixel.y)),.962-.122*opt.flareEdge,.962);
     lens.visible=fade>0&&pixel.z<1;
     if(!lens.visible)return;
     // Suppress the optical pass behind the skyline, including steep
@@ -66,13 +74,9 @@ export function optics(scene,land){
     // to the sun, leaving the outer field at its original exposure.
     const alignment=camera.getWorldDirection(forward).dot(direction);
     const facing=T.MathUtils.smoothstep(alignment,Math.cos(.65),Math.cos(.12));
-    const gain=glow*fade*T.MathUtils.smoothstep(margin,-.012,.018)*(1+1.85*facing);
-    const warmth=1.;
-    arc.size=.93*height;
-    arc.color.setScalar(.040*gain*facing*warmth);
-    for(const {element,scale,tint} of elements){
-      element.size=height*scale*(1+.087*warmth*facing);
-      element.color.copy(tint).multiplyScalar(gain*(1-.04*warmth*facing));
-    }
+    const gain=glow*fade*T.MathUtils.smoothstep(margin,-.012,.018)*(1+1.85*opt.flareFocus*facing);
+    const warmth=1.-T.MathUtils.smoothstep(direction.y,.06,.42);
+    spectrum(opt);
+    drawAperture(height,gain,opt,elements,arc,warmth,facing);
   };
 }

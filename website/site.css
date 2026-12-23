@@ -131,7 +131,7 @@ footer nav a { text-decoration:none }
   .hero::before { background:linear-gradient(150deg,#121d39b8 10%,#18244680 45%,transparent 70%),linear-gradient(transparent 80%,#131d3bcc) }
   .intro p:not(.eyebrow) { font-size:16px; max-width:310px }
   .intro p br { display:none }
-  .actions { margin-top:22px; max-width:200px }
+  .actions { margin-top:22px; max-width:min(55vw,200px) }
   .button { font-size:15px; padding:14px 18px }
   .caption { bottom:22px; gap:7px }
   .caption span { font-size:12px; max-width:112px }
