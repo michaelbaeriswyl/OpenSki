@@ -1,4 +1,4 @@
-import {glassField,reflectedAlps} from './glass.js';
+import {glassField,reflectedAlps,riderGlass} from './glass.js';
 import {snowBanks} from './drifts.js';
 import {chaletLight} from './chalet-light.js';
 import {receiveSun} from './prop-shade.js';
@@ -177,7 +177,7 @@ function facade(){
           const y=114+13*Math.sin((j+x)/82)+5*Math.cos(j/17)+rand()*7;
           fill('#132034af',x+4+j,y,1,202-y);
         }
-        if(rand()>.54)fill('#ffc67d',x+29,83,72,4);
+        rand(); // preserve the next bay's horizon profile
       }
       fill('#111924',0,205,1536,8);
       continue;
@@ -247,22 +247,15 @@ function facade(){
       }
       fill('#402a22',77,44,102,126);fill('#f4d8aa',82,49,92,116);
       fill('#292229',86,53,84,109);
-      const lit=(i+2*r)%6===2;
+      // Paint all rooms unlit. A shader adds lamps at twilight.
       // Tint the room behind the pane. Keep the reflection separate
       // so it can move across curtains, reveals and the pendant light.
       const glass=g.createLinearGradient(0,56,0,156);
-      glass.addColorStop(0,lit?'#84432a':'#101823');
-      glass.addColorStop(.49,lit?'#e99b44':'#263140');
-      glass.addColorStop(1,lit?'#6e3925':'#131723');
+      glass.addColorStop(0,'#101823');
+      glass.addColorStop(.49,'#263140');
+      glass.addColorStop(1,'#131723');
       fill(glass,90,56,76,100);
-      if(!lit)for(let j=0;j<76;j++)rand(); // preserve the station seed
-      const lampX=i%2?145:108;
-      if(lit){
-        const halo=g.createRadialGradient(lampX,78,1,lampX,78,43);
-        halo.addColorStop(0,'#ffffbd');halo.addColorStop(1,'#ffbc6b00');
-        fill(halo,90,56,76,100);
-        fill('#654331',lampX,56,1,17);fill('#fff4bf',lampX-8,73,16,6);
-      }
+      if((i+2*r)%6!==2)for(let j=0;j<76;j++)rand(); // preserve the station seed
       fill('#160e19a0',90,139-i,76,17+i);
       fill('#20152098',99+7*r,131-i,33,9);
       // A few books break up the straight edge of the lower shelf.
@@ -273,7 +266,7 @@ function facade(){
       if(curtain)for(const side of [-1,1]){
         g.save();g.translate(128+side*38,56);g.scale(-side,1);
         for(let j=0;j<7;j++){
-          const fold=j%2?lit?'#d78749a6':'#54494385':lit?'#ffe1a4bf':'#c2b2936b';
+          const fold=j%2?'#54494385':'#c2b2936b';
           g.fillStyle=fold;g.beginPath();g.moveTo(j*3,0);
           g.quadraticCurveTo(j*.7,65,j*1.9,100);
           g.lineTo(j*1.9+2,100);g.quadraticCurveTo(j*.7+2,65,j*3+3,0);g.fill();
@@ -372,11 +365,11 @@ const wallNormal=`
   }
 `;
 
-// 0 smooth paint, glass or snow. 1 timber. 2 painted metal. 3 masonry.
+// 0 glass, .25 smooth paint, .5 porch bulb. 1 timber. 2 painted metal. 3 masonry.
 const trimFinish=new Map([
-  [0xf1f5ff,5],
-  ...[0xe1ad6e,0x29303c,0xffbc61,0x455974,0x657991,0xeda969,0xd4995e,
-    0x1b1f28,0x425869,0xc09869].map(c=>[c,0]),
+  [0xf1f5ff,5],[0x1b1f28,.25],[0xffbc61,.5],
+  ...[0xe1ad6e,0x29303c,0x455974,0x657991,0xeda969,0xd4995e,
+    0x425869,0xc09869].map(c=>[c,0]),
   ...[0x4b4a4a,0x575657,0xc79646,0x33323b,0x34424e,0x323e49,0x222d36,0x212d35,
     0x8e9aa3,0x515b62,0x53616b].map(c=>[c,2]),
   ...finish.shutters.map(c=>[parseInt(c.slice(1),16),4]),
@@ -472,10 +465,48 @@ function reflectionField(land){
   return map;
 }
 
+// Use the same landscape and animated athlete on the atlas and the
+// smaller pieces of glass in doors, cellars, gables and ticket booths.
+const valleyShader=`
+uniform vec3 solar;
+uniform float clearSky,edGlass;
+uniform highp sampler2D valley;
+// Bring up lamps between sunset and roughly four degrees below the horizon.
+float lampLight(){return 1.-smoothstep(-.073,0.,solar.y);}
+vec3 valleyGlass(vec3 origin,vec3 ray){
+  float shine=clamp(dot(ray,solar),0.,1.);
+  vec3 environment;
+  vec3 skyTint=mix(vec3(.86,.47,.33),vec3(.42,.705,1.),clearSky);
+  environment=mix(skyTint,vec3(.026,.20,.62),smoothstep(.01,.48,ray.y));
+  environment+=vec3(2.3,1.6,.95)*pow(shine,210.)*smoothstep(.0,.05,solar.y);
+  // Nearby powder reflects a bright upper band. Lower rays
+  // meet cooler shaded snow near the foot of the wall.
+  vec3 snow=mix(vec3(.36,.43,.64),vec3(.94,.83,.79),clearSky);
+  snow=mix(snow,vec3(.26,.36,.59),1.-smoothstep(-.19,.08,ray.y));
+  // Walk backwards down the reflected ray in geometric steps.
+  // Feather ridges in angular space to avoid sparkling peaks.
+  float dist=2304.;
+  for(int i=0;i<8;i++){
+    vec3 p=origin+ray*dist;
+    vec3 h=textureLod(valley,p.xz/6000.,0.).rgb;
+    float ground=dot(h.rg,vec2(8160.,31.875))-1024.;
+    float gap=p.y-ground;
+    float blur=.27+.0045*dist;
+    float density=smoothstep(.0,.44,h.b);
+    float tip=abs(fract((p.x+p.z*.61)/7.2)-.5);
+    float canopy=density*(1.-smoothstep(-blur,blur,gap-33.*h.b*(1.-1.2*tip)));
+    vec3 slope=mix(snow,vec3(.048,.079,.114),.84*canopy);
+    slope=mix(slope,vec3(.095,.16,.25),smoothstep(32.,1600.,dist));
+    environment=mix(environment,slope,max(canopy,1.-smoothstep(-blur,blur,gap)));
+    dist*=.5;
+  }
+  return environment*(.32+.68*smoothstep(-.09,.12,solar.y));
+}
+`;
+
 // Project a short penumbra down the wall from the actual overhang and
 // balcony heights. Ambient shelter remains on the shaded side of a chalet.
-function exterior(sky,land,grain,strip){
-  const valley=reflectionField(land);
+function exterior(sky,valley,grain,strip){
   const mat=new T.MeshStandardMaterial({roughness:.78,map:facade(),vertexColors:true,side:T.DoubleSide});
   mat.onBeforeCompile=shader=>{
     shader.uniforms.edStationFinish=sky.edStationFinish;
@@ -490,7 +521,7 @@ function exterior(sky,land,grain,strip){
     surfaceFinish(shader,grain,wallNormal);
     shader.vertexShader='attribute vec3 shelter; attribute vec4 baySize; varying vec4 bay; varying vec3 offsets;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>','#include <begin_vertex>\n offsets=shelter; bay=baySize;');
-    shader.fragmentShader=reflectedAlps+'uniform vec3 solar; uniform float edGlass,edWall,clearSky,edStationFinish,edBaseWet,edWoodWet,edStoneWet; uniform highp sampler2D valley,shelterField; varying vec4 bay; varying vec3 offsets;\n'+shader.fragmentShader.replace(
+    shader.fragmentShader=reflectedAlps+valleyShader+riderGlass(shader,sky)+'uniform float edWall,edStationFinish,edBaseWet,edWoodWet,edStoneWet; uniform highp sampler2D shelterField; varying vec4 bay; varying vec3 offsets;\n'+shader.fragmentShader.replace(
       '#include <opaque_fragment>',`
       // Wall shelter
       float facing=dot(normal,mat3(viewMatrix)*solar);
@@ -615,7 +646,7 @@ function exterior(sky,land,grain,strip){
         float glass=smoothstep(-pixel.x,pixel.x,edge)*smoothstep(-pixel.y,pixel.y,bars);
         vec3 look=normalize(vViewPosition);
         vec3 ray=reflect(-look,normal)*mat3(viewMatrix);
-        float shine=max(0.,dot(ray,solar));
+        vec3 origin=cameraPosition-vViewPosition*mat3(viewMatrix);
         if(glass>0.){
           // Two uncoated air/glass interfaces at normal incidence.
           float grazing=1.-clamp(dot(normal,look),0.,1.);
@@ -623,50 +654,41 @@ function exterior(sky,land,grain,strip){
           // Each pane catches a slightly different piece of the ridge.
           float band=fract(tile.x*2.);
           float expansion=fract(floor(tile.x*2.)*.618)-.5;
-          if(station)ray.y+=expansion*.011+(band-.5)*.006;
-          float coating=station ? .28+.032*expansion : .175;
+          if(station){
+            ray.y+=expansion*.011+(band-.5)*.006;
+            ray=normalize(ray);
+          }
+          float coating=station ? .28+.032*expansion : .235;
           float wetGlass=station ? (bay.x< -1.5 ? edBaseWet : edStationFinish) : 0.;
           coating+=.16*wetGlass;
           float reflectance=coating+(1.-coating)*pow(grazing,5.);
-          vec3 room=diffuseColor.rgb;
-          float warm=step(room.b*1.6,room.r);
-          room*=mix(vec3(.89),vec3(.58,.47,.40),warm);
-          if(station)room=mix(vec3(.008,.027,.047),room,.09+.21*warm);
+          vec3 room=.78*diffuseColor.rgb;
+          if(station){
+            room=mix(vec3(.008,.027,.047),room,.09);
+            if(mod(floor(tile.x*2.),3.)!=0. && abs(band-.5)<.27 && abs(pane.y-85.)<2.)
+              room+=lampLight()*vec3(.62,.31,.10);
+          }else if(mod(slot+2.*(5.-floor(tile.y)),6.)==2. && lampLight()>0.){
+            // The light fades across the curtains and ends at the shelf.
+            vec2 lamp=pane-vec2(-20.,76.);
+            float halo=1.-smoothstep(0.,48.,length(lamp));
+            float shade=1.-smoothstep(0.,1.5,max(abs(lamp.x)-8.,abs(lamp.y)-3.));
+            float cord=(1.-smoothstep(.18,1.,abs(lamp.x)))*step(lamp.y,-3.);
+            float shelf=1.-smoothstep(125.,142.,pane.y);
+            room+=lampLight()*shelf*(1.-.78*cord)*(vec3(.17,.057,.014)+halo*vec3(.31,.17,.04)
+                                    +shade*vec3(.48,.42,.23));
+          }
           float reveal=smoothstep(0.,8.,min(edge,bars));
           room*=.54+.46*reveal;
           vec3 environment;
           if(station){
-            environment=alpineGlass(normalize(ray),floor(-bay.z-9.5),solar,clearSky);
+            environment=alpineGlass(ray,floor(-bay.z-9.5),solar,clearSky);
           }else{
-            vec3 skyTint=mix(vec3(.86,.47,.33),vec3(.42,.705,1.),clearSky);
-            environment=mix(skyTint,vec3(.026,.20,.62),smoothstep(.01,.48,ray.y));
-            environment+=vec3(2.3,1.6,.95)*pow(shine,210.)*smoothstep(.0,.05,solar.y);
-            // Nearby powder reflects a bright upper band. Lower rays
-            // meet cooler shaded snow near the foot of the wall.
-            vec3 snow=mix(vec3(.36,.43,.64),vec3(.94,.83,.79),clearSky);
-            snow=mix(snow,vec3(.26,.36,.59),1.-smoothstep(-.19,.08,ray.y));
-            // Walk backwards down the reflected ray in geometric steps.
-            // Feather ridges in angular space to avoid sparkling peaks.
-            vec3 origin=cameraPosition-vViewPosition*mat3(viewMatrix);
-            float dist=2304.;
-            for(int i=0;i<8;i++){
-              vec3 p=origin+ray*dist;
-              vec3 h=textureLod(valley,p.xz/6000.,0.).rgb;
-              float ground=dot(h.rg,vec2(8160.,31.875))-1024.;
-              float gap=p.y-ground;
-              float blur=.27+.0045*dist;
-              float density=smoothstep(.0,.44,h.b);
-              float tip=abs(fract((p.x+p.z*.61)/7.2)-.5);
-              float canopy=density*(1.-smoothstep(-blur,blur,gap-33.*h.b*(1.-1.2*tip)));
-              vec3 slope=mix(snow,vec3(.048,.079,.114),.84*canopy);
-              slope=mix(slope,vec3(.095,.16,.25),smoothstep(32.,1600.,dist));
-              environment=mix(environment,slope,max(canopy,1.-smoothstep(-blur,blur,gap)));
-              dist*=.5;
-            }
+            environment=valleyGlass(origin,ray);
           }
           // Attenuate reflected sky where an overhang blocks it.
           float eave=offsets.x-.24-.66*ray.y/max(.13,1.-grazing);
           environment*=.17+.83*smoothstep(-.04,.08,eave);
+          environment=riderGlass(environment,origin,ray);
           environment*=.71+.29*smoothstep(0.,3.,min(edge,bars));
           vec3 glaze=mix(room,environment,reflectance);
           // Frosted station panes scatter more light than clear house windows.
@@ -854,8 +876,8 @@ export function chalets(scene,land,sky,light,terrain){
   for(const [name,arr,num] of [['position',pos,3],['uv',uv,2],['color',colors,3],['shelter',shelter,3],['baySize',bays,4]])
     geo.setAttribute(name,new T.Float32BufferAttribute(arr,num));
   geo.setIndex(indices);geo.computeVertexNormals();
-  const grain=surfaceGrain();
-  const facadeMesh=new T.Mesh(geo,exterior(sky,land,grain,strip));facadeMesh.name='Chalet walls';scene.add(facadeMesh);
+  const grain=surfaceGrain(),valley=reflectionField(land);
+  const facadeMesh=new T.Mesh(geo,exterior(sky,valley,grain,strip));facadeMesh.name='Chalet walls';scene.add(facadeMesh);
   const illuminate=chaletLight(facadeMesh,land,light);
   receiveSun(facadeMesh,light,'position.y-shelter.z');
   const roofs=new T.BufferGeometry();
@@ -873,26 +895,44 @@ export function chalets(scene,land,sky,light,terrain){
   light?.buildingDepth?.register?.(walls,geo,wallIndex,roofs,roofIndex);
   roofs.setIndex(new T.BufferAttribute(roofIndex.slice(),1));
   for(const g of [geo,roofs])g.index.setUsage(T.DynamicDrawUsage);
+  // Keep the visible prefix on the GPU. A distant house crossing the
+  // frame only changes the suffix, and roof detail never changes walls.
+  function commit(g,start,count){
+    g.setDrawRange(0,count);
+    if(count<=start)return;
+    const index=g.index;
+    for(const range of index.updateRanges){
+      start=Math.min(start,range.start);
+      count=Math.max(count,range.start+range.count);
+    }
+    index.clearUpdateRanges();
+    index.addUpdateRange(start,count-start);
+    index.needsUpdate=true;
+  }
   function cull(frustum,cx,cz){
-    let dirty=false;
-    for(const b of walls){
-      const visible=frustum.intersectsSphere(b.sphere);
-      if(visible)illuminate(b,cx,cz);
+    let a=0,b=0,wallStart=Infinity,roofStart=Infinity;
+    for(const house of walls){
+      const visible=frustum.intersectsSphere(house.sphere);
+      if(house.visible!==visible){
+        house.visible=visible;
+        wallStart=Math.min(wallStart,a);
+        roofStart=Math.min(roofStart,b);
+      }
+      if(!visible)continue;
+      illuminate(house,cx,cz);
       // The rolled snow edge has faded into the roof by 225 metres.
-      const end=(cx-b.x)**2+(cz-b.z)**2<=(227+b.sphere.radius)**2?b.last:b.core;
-      if(end!==b.capEnd){dirty=true;b.capEnd=end}
-      if(b.visible!==visible){dirty=true;b.visible=visible}
+      const {start,end,first}=house;
+      const last=(cx-house.x)**2+(cz-house.z)**2<=(227+house.sphere.radius)**2?house.last:house.core;
+      if(last!==house.capEnd){
+        house.capEnd=last;
+        roofStart=Math.min(roofStart,b);
+      }
+      if(a>=wallStart)geo.index.array.set(wallIndex.subarray(start,end),a);
+      if(b>=roofStart)roofs.index.array.set(roofIndex.subarray(first,last),b);
+      a+=end-start;b+=last-first;
     }
-    if(!dirty)return;
-    let a=0,b=0;
-    for(const {visible,start,end,first,capEnd:last} of walls)if(visible){
-      geo.index.array.set(wallIndex.subarray(start,end),a);a+=end-start;
-      roofs.index.array.set(roofIndex.subarray(first,last),b);b+=last-first;
-    }
-    for(const [g,count] of [[geo,a],[roofs,b]]){
-      g.setDrawRange(0,count);g.index.clearUpdateRanges();
-      if(count){g.index.addUpdateRange(0,count);g.index.needsUpdate=true}
-    }
+    commit(geo,wallStart,a);
+    commit(roofs,roofStart,b);
   }
   const trim=new T.InstancedMesh(new T.BoxGeometry(),fadeDetail(new T.MeshStandardMaterial({roughness:.72}),65,95),48000);
   const ground=light&&new T.InstancedBufferAttribute(new Float32Array(trim.instanceMatrix.count),1);
@@ -907,16 +947,32 @@ export function chalets(scene,land,sky,light,terrain){
     fade(shader);
     surfaceFinish(shader,grain,trimNormal);
     shader.uniforms.edRoofWet=sky.edRoofWet;
+    shader.uniforms.solar=sky.sun;
+    shader.uniforms.clearSky=sky.noon;
+    shader.uniforms.edGlass=sky.edGlass;
+    shader.uniforms.valley={value:valley};
     shader.vertexShader=joinery+'attribute vec2 wallOffset; varying float clearance;\n'+shader.vertexShader.replace(
       '#include <normal_vertex>',beamVertex).replace(
       '#include <begin_vertex>',`
         #include <begin_vertex>
         clearance=wallOffset.x+position.z*length(instanceMatrix[2].xyz)+10.*abs(normal.z);
       `);
-    shader.fragmentShader=joinery+'uniform float edRoofWet; varying float clearance;\n'+shader.fragmentShader.replace(
+    shader.fragmentShader=joinery+valleyShader+riderGlass(shader,sky)+'uniform float edRoofWet; varying float clearance;\n'+shader.fragmentShader.replace(
       '#include <opaque_fragment>',`
         float d=max(0.,clearance)/.21;
         outgoingLight-=reflectedLight.indirectDiffuse*.5*(1.-d*inversesqrt(1.+d*d));
+        if(partKind.x==0.){
+          vec3 eye=normalize(vViewPosition);
+          vec3 ray=reflect(-eye,normal)*mat3(viewMatrix);
+          vec3 origin=cameraPosition-vViewPosition*mat3(viewMatrix);
+          vec3 reflection=riderGlass(valleyGlass(origin,ray),origin,ray);
+          float grazing=1.-saturate(dot(eye,normal));
+          float lamp=step(diffuseColor.b*1.4,diffuseColor.r)*lampLight();
+          vec3 room=mix(vec3(.014,.024,.043),diffuseColor.rgb*.45,lamp);
+          outgoingLight=mix(outgoingLight,mix(room,reflection,.24+.76*pow(grazing,5.)),edGlass);
+        }else if(partKind.x==.5){
+          outgoingLight=mix(vec3(.06,.066,.073),vec3(.94,.45,.12),lampLight());
+        }
         if(wetEdge>0.){
           vec3 viewDir=normalize(vViewPosition);
           float rim=1.-saturate(dot(viewDir,edgeNormal));
@@ -1166,10 +1222,12 @@ export function chalets(scene,land,sky,light,terrain){
         }
       }
     }
-    trim.count=n;trim.instanceMatrix.needsUpdate=true;
-    for(const attr of [ground,offset])if(attr&&n){
+    // Capacity covers the village. Only the nearby trim was rewritten.
+    // On open snow there are no instances to upload at all.
+    trim.count=n;
+    if(!n)return;
+    for(const attr of [trim.instanceMatrix,trim.instanceColor,ground,offset])if(attr){
       attr.clearUpdateRanges();attr.addUpdateRange(0,n*attr.itemSize);attr.needsUpdate=true;
     }
-    if(trim.instanceColor)trim.instanceColor.needsUpdate=true;
   };
 }

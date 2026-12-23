@@ -23,10 +23,11 @@ export const ridgeDetail=`
           // downhill. The texture stays anchored in mountain metres.
           vec2 uv=p.xz*(.036/edChannelSize)+grade*(2.7+fold)+vec2(.47,-.38)*fold;
           float channels=noise(uv+vec2(.21,-.13)*p.y*(.09/edChannelSize));
-          float rib=clamp(4.1*crest+.76*fold+.55*strata+.72*edChannelDetail*channels,-1.,1.);
-          float lee=clamp(.5-1.5*dot(up.xz,sun.xz),0.,1.);
-          float gully=smoothstep(-.08,.67,-rib);
-          float ledge=smoothstep(.02,.74,rib);
-          ridgeShade=min(.68,detail*((.16+.11*lee)*edGullyShade*gully+.066-.085*ledge));
+          // Let the measured curvature carry the shadow. Small wind cuts
+          // modulate the flanks, leaving the crest continuous.
+          float hollow=smoothstep(.004,.14,-crest+.027*channels*edChannelDetail);
+          float facing=dot(up.xz,sun.xz);
+          float lee=smoothstep(-.12,.23,-facing);
+          ridgeShade=detail*light*(.14*hollow*edGullyShade+.33*lee+.13*lee*hollow);
         }
 `;

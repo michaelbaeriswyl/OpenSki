@@ -1,3 +1,4 @@
+import {powderFactor} from './powder-depth.mjs';
 import {skiWake,eject,edgeRoll,rollSnow} from '../rendering/edge-spray.mjs';
 import {boardSweep,trackFront} from './track-front.js';
 import {polePrints,poleScratches} from './pole-prints.js';
@@ -77,13 +78,15 @@ export function trail(scene,height,random,light,deform,contact){
         vec3 tint=mix(vec3(.875,.919,.976),vec3(1.,1.,1.),clamp(.52+st.y*.34+.25*detail,0.,1.));
         #ifdef LIT_PLUME
           float grain=alpha.y>1. ? 1.29+.43*st.y+.58*(detail-.54) : 1.28+.68*detail;
-          tint=linearToOutputTexel(vec4(sourceSnow*grain,1.)).rgb;
+          if(edSprayShade!=1.)tint=linearToOutputTexel(vec4(sourceSnow*grain,1.)).rgb;
         #endif
         float opacity=alpha.x*pow(1.-d,alpha.y);
         if(alpha.y>1.){
           float billow=smoothstep(.17,.78,detail+.16*(1.-d));
           opacity*=mix(.25,3.12,billow)*(1.-.22*st.y);
-          tint=mix(tint,linearToOutputTexel(vec4(sourceSnow*1.62,1.)).rgb,.22*billow);
+          #ifdef LIT_PLUME
+            if(edSprayShade!=1.)tint=mix(tint,linearToOutputTexel(vec4(sourceSnow*1.62,1.)).rgb,.22*billow);
+          #endif
         }
 
         #ifdef LIT_PLUME
@@ -102,6 +105,7 @@ export function trail(scene,height,random,light,deform,contact){
   }));spray.frustumCulled=false;spray.name='Powder plume';scene.add(spray);
   // Paired lips and a blue shadow in loose snow, a light cool scratch
   // on corduroy. Per-vertex alpha lets old marks keep their own finish.
+  const trailTint=new T.Color();
   const palettes=[
     [0xd6dfef,0xffffff,0x6177a1,0x92a6ca,0xf8fcff,0xcbd6ed],
     [0xbdccde,0xd9e6ee,0x9aabbc,0xabbac9,0xd3e1eb,0xb3c3d3],
@@ -114,13 +118,16 @@ export function trail(scene,height,random,light,deform,contact){
     pressed.array.fill(2,i*width,i*width+width);
     pressed.array.fill(1,i*width+2,i*width+4);
   }
+  // The two skis follow different positions but share colour and gaps.
+  // Upload one copy of those attributes, including after jumps and resets.
+  const color=new T.BufferAttribute(new Float32Array(width*rows*4),4);
+  const links=new T.BufferAttribute(new Uint16Array(width*rows*6),1);
   const tracks=[-1,1].map(side=>{
     const geo=new T.BufferGeometry();
     const position=new T.BufferAttribute(new Float32Array(width*rows*3),3);
-    const color=new T.BufferAttribute(new Float32Array(width*rows*4),4);
     geo.setAttribute('position',position);geo.setAttribute('color',color);
     geo.setAttribute('pressed',pressed);
-    geo.setIndex(new T.BufferAttribute(new Uint16Array(width*rows*6),1));
+    geo.setIndex(links);
     const mesh=new T.Mesh(geo,new T.MeshBasicMaterial({vertexColors:true,side:T.DoubleSide,transparent:true,opacity:1}));
     if(contact?.clip)mesh.material.onBeforeCompile=contact.clip;
     mesh.frustumCulled=false;mesh.name='Cut track';scene.add(mesh);return {geo,position,color,side,mesh};
@@ -288,12 +295,19 @@ export function trail(scene,height,random,light,deform,contact){
       const band=board?(base?1:1+.8*Math.min(1,s.brake)):s.packed==null?1:1.17-.58*pack;
       const curve=board?[-fade,-lipWidth,-waist,waist,lipWidth,fade]:[-.13,-.084,-.044,.029,.075,.128];
       const dy=[.002,.019,.008,.007,.021,.002];
+      // Freeze the same drift sampled by the rider into each new cross-section.
+      // The mesh and the archived impression both use this row's depth.
+      const loose=loosePowder(pack);
+      const driftScale=s.packed!=null&&loose>0?1+loose*(powderFactor(s.x,-s.d)-1):1;
       const paint=new Float32Array(width*4);
       for(let i=0;i<width;i++){
         const edge=i===0||i===width-1;
-        const tint=s.packed==null?palettes[2][i]:palettes[0][i].clone().lerp(palettes[1][i],pack);
+        const tint=s.packed==null?palettes[2][i]:trailTint.copy(palettes[0][i]).lerp(palettes[1][i],pack);
         tint.toArray(paint,i*4);
         paint[i*4+3]=s.packed==null?.496:edge?.16*(1-.56*pack):T.MathUtils.lerp(.502,.1892,pack);
+        // Outside the short deformation patch, the strip carries the groove.
+        // Vary the compressed floor gently, keeping the lip highlights intact.
+        if(i===2||i===3)paint[i*4+3]*=1+.65*(driftScale-1);
       }
       // Throw a berm on the loaded side of the groove. In a turn the
       // outside ski carries more pressure. A board cuts with the uphill
@@ -307,7 +321,7 @@ export function trail(scene,height,random,light,deform,contact){
       const tracksXZ=tracks.map(({side})=>{
         const load=pressure-(board?0:.31*side*steer);
         const clump=.6*drift+.4*pocket(s.x*2.9+side*47,-s.d*2.9);
-        depth.push((.015+.021*Math.max(0,load))*(1-.94*pack)*(1+.22*clump*looseEdge));
+        depth.push((.015+.021*Math.max(0,load))*(1-.94*pack)*(1+.22*clump*looseEdge)*driftScale);
         return curve.flatMap((offset,i)=>{
           const outer=board?-Math.sign(offset)*steer:0;
           const relief=s.packed==null?0:load+.41*outer;
@@ -327,7 +341,10 @@ export function trail(scene,height,random,light,deform,contact){
           // Leave the compressed base above the terrain depth buffer.
           const clearance=base&&floor?.010:0;
           const lift=clearance+(rim?.031*spill:0)+(rim?.025:floor?-.007:0)*relief*(1-.94*pack);
-          return [x,height(x,z)+dy[i]+lip+lift+.005+random()*.008,z];
+          // Raise the displaced lip with deeper cuts. Preserve the original
+          // clearance at the groove floor to avoid depth-buffer clipping.
+          const bankScale=rim?driftScale:1;
+          return [x,height(x,z)+dy[i]+lip*bankScale+lift*bankScale+.005+random()*.008,z];
         });
       });
       const {fall,poleTips,bases,...sample}=s;
@@ -369,7 +386,6 @@ export function trail(scene,height,random,light,deform,contact){
       if(contact)plant(s,sample.slot);
       // Give powder more volume around the boots and a little more lift.
       // Store both at emission so older spray survives a change of surface.
-      const loose=loosePowder(pack);
       const sizeScale=s.packed==null?1:1.18-.36*pack+.046*loose;
       const loft=s.packed==null?1:1.18-.36*pack+.022*loose;
       history.unshift({...sample,bare,sizeScale,loft,crashing:!!fall,y:height(s.x,-s.d)});
@@ -387,8 +403,29 @@ export function trail(scene,height,random,light,deform,contact){
     const live=trackFront(path,s,s.bases,height,contact);
     const compression=deform?.(live,s,archive);
     prints?.update(compression);scratches?.update(compression);
-    tracks.forEach(({geo,position,color},side)=>{
-      let n=0;
+    let n=0;
+    for(let j=0;j<live.length;j++){
+      const h=live[j];
+      color.array.set(h.paint,j*width*4);
+      if(j&&!h.skip&&!live[j-1].skip&&!live[j-1].cut&&live[j-1].distance-h.distance<5){
+        const index=links.array;
+        for(let i=1;i<width;i++){
+          const b=j*width+i,a=b-width;
+          index[n++]=a-1;index[n++]=a;index[n++]=b;
+          index[n++]=b;index[n++]=b-1;index[n++]=a-1;
+        }
+      }
+    }
+    function upload(attribute,length){
+      attribute.clearUpdateRanges();
+      attribute.addUpdateRange(0,length);
+      attribute.needsUpdate=true;
+    }
+    if(n){
+      upload(links,n);
+      upload(color,live.length*width*4);
+    }
+    tracks.forEach(({geo,position},side)=>{
       if(side&&s.sport==='board'){geo.setDrawRange(0,0);return}
       live.forEach((h,j)=>{
         position.array.set(h.tracksXZ[side],j*width*3);
@@ -397,22 +434,9 @@ export function trail(scene,height,random,light,deform,contact){
           const p=h.tracksXZ[side];
           for(let i=0;i<width;i++)position.array[(j*width+i)*3+1]-=compression(p[i*3],p[i*3+2]);
         }
-        color.array.set(h.paint,j*width*4);
-        if(j&&!h.skip&&!live[j-1].skip&&!live[j-1].cut&&live[j-1].distance-h.distance<5){
-          for(let i=1;i<width;i++){
-            const b=j*width+i,a=b-width;
-            const index=geo.index.array;
-            index[n++]=a-1;index[n++]=a;index[n++]=b;
-            index[n++]=b;index[n++]=b-1;index[n++]=a-1;
-          }
-        }
       });
       geo.setDrawRange(0,n);
-      if(n)for(const attribute of [geo.index,position,color]){
-        attribute.clearUpdateRanges();
-        attribute.addUpdateRange(0,attribute===geo.index?n:live.length*width*attribute.itemSize);
-        attribute.needsUpdate=true;
-      }
+      if(n)upload(position,live.length*width*3);
     });
     let k=0;
     for(let j=0;j<=110;j++){

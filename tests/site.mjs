@@ -91,6 +91,9 @@ try{
   }
   await credit.getByRole('button',{name:'Close'}).click();
   await page.click('#mapToggle');
+  await page.locator('#mountainMap canvas').waitFor();
+  assert.equal(await page.getAttribute('#show3d','aria-pressed'),'true');
+  await page.click('#show2d');
   await page.locator('#map').waitFor();
   assert.ok(await page.isHidden('#planner'));
   assert.match(await page.innerText('#start'),/^Ride from /);

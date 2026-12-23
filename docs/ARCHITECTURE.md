@@ -24,6 +24,8 @@ It compresses elevation differences without changing any heights.
 
 Direct Node tests use Schwarzsee. [Test Ridge](../tests/mountain.mjs) builds a fictional mountain with Schwarzsee removed. Both use the same 6 × 6 km Swiss LV95 grid.
 
+Schwarzsee opens with a rotatable 3D map built from the same elevation, canopy, water, piste and lift data as the game. Its frame covers the named starts. Switch to 2D to choose a point anywhere in the pack or see the last run. The planner releases the extra graphics context before riding. The 2D view also works when a second context is unavailable and for packs without a 3D layout.
+
 ## What ships
 
 | Command | Result |

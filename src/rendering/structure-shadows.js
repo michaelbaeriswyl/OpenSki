@@ -2,7 +2,7 @@ import {buildingShadow} from './building-shadow.js';
 import * as T from 'three';
 
 // Render the same geometry and instance transforms seen in the main pass.
-// Layer zero stays enabled. Layer one is reserved for lifts and markers.
+// Layer zero stays enabled. Layer one is reserved for lifts, markers and snow.
 export function castStructure(...meshes){
   for(const mesh of meshes)mesh.layers.enable(1);
 }
@@ -50,7 +50,7 @@ export function structureShadows(renderer,scene){
   const right=new T.Vector3(),up=new T.Vector3();
   let valid=false;
   let zoomScale=1;
-  function update(x,y,z,sun,changed,air=0){
+  function update(x,y,z,sun,changed,air=0,snowCast){
     const next=air>(zoomScale===1?15:8)?3.35:1;
     if(next!==zoomScale){
       zoomScale=next;
@@ -65,6 +65,7 @@ export function structureShadows(renderer,scene){
     if(valid&&!changed&&direction.equals(sun)&&anchor.distanceToSquared(center)<100)return;
     direction.copy(sun);
     anchor.copy(center);
+    snowCast?.(zoomScale===1);
     // Snap both light-plane coordinates to whole texels. The fade follows
     // the player continuously, inside the unused 12 m border on every side.
     right.crossVectors(camera.up,sun).normalize();

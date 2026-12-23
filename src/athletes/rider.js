@@ -1,4 +1,4 @@
-import {clearPole,elbowClearance} from '../rendering/poles.mjs';
+import {clearPole,clearSkis,elbowClearance} from '../rendering/poles.mjs';
 import {sleeveShape,tailorSleeve} from './sleeves.js';
 import {restWeight} from './idle.js';
 import {landingFlex,braceSpine,hinge,seatHips,fallLoad} from './knees.js';
@@ -76,7 +76,7 @@ function fitPelvis(pelvis,supports,brace=0){
 
 // Every sport uses the same clothed rig. Only the pack and equipment
 // change. The flight harness replaces the touring pack.
-export function makeAthlete(scene,shadow,sunDirection,flight=false){
+export function makeAthlete(scene,shadow,sunDirection,flight=false,touring=!flight){
   const mats=new Map();
   function mesh(p,g,c,x=0,y=0,z=0){
     const cloth=!!g.attributes.color,key=c+(cloth?0x1000000:0);
@@ -124,7 +124,7 @@ export function makeAthlete(scene,shadow,sunDirection,flight=false){
     const axis=b.clone().sub(a).normalize();
     // The arm usually points down. Align from below so a hanging arm
     // cannot swivel a sleeve patch half a turn across the vertical.
-    if(!flight&&(m.name==='upper'||m.name==='forearm'))
+    if(m.name==='upper'||m.name==='forearm')
       m.quaternion.setFromUnitVectors(down,axis).multiply(flipX);
     else m.quaternion.setFromUnitVectors(up,axis);
     m.userData.tailor?.(a,b);
@@ -155,8 +155,8 @@ export function makeAthlete(scene,shadow,sunDirection,flight=false){
     [.211,.212,.149],[.31,.229,.151],[.405,.252,.16],[.48,.229,.145],[.515,.178,.124],[.54,.066,.078]],.077,11),orange);
   mesh(body,fabric([[-.162,.218,.16],[-.145,.229,.17],[-.129,.237,.175]],.053,11),hem);
 
-     if(flight)oval(body,rubber,0,.565,-.026,.078,.093,.082);
-     else mesh(body,fabric([[0.468,0.111,0.11,0,0.42],[0.505,0.108,0.109,-0.004,0.49],[0.522,0.098,0.095,-0.018,0.61],[0.53,0.092,0.089,-0.034,0.75],[0.541,0.084,0.086,-0.051,0.94],[0.548,0.083,0.081,-0.054,0.64],[0.559,0.08,0.081,-0.057,0.89],[0.576,0.075,0.078,-0.067,0.78],[0.59,0.073,0.074,-0.075,0.53],[0.634,0.064,0.061,-0.086,0.41]],.026,7,20),0x384150);
+  // A tapered gaiter follows the collar on every rig.
+  mesh(body,fabric([[0.468,0.111,0.11,0,0.42],[0.505,0.108,0.109,-0.004,0.49],[0.522,0.098,0.095,-0.018,0.61],[0.53,0.092,0.089,-0.034,0.75],[0.541,0.084,0.086,-0.051,0.94],[0.548,0.083,0.081,-0.054,0.64],[0.559,0.08,0.081,-0.057,0.89],[0.576,0.075,0.078,-0.067,0.78],[0.59,0.073,0.074,-0.075,0.53],[0.634,0.064,0.061,-0.086,0.41]],.026,7,20),0x384150);
   oval(body,hem,0,.473,.057,.199,.093,.165);
   mesh(body,fabric([[.47,.134,.118,.037,.56],[.494,.179,.141,.055,.71],
     [.527,.182,.154,.061],[.572,.173,.15,.054],[.601,.161,.142,.046,.78],
@@ -165,7 +165,7 @@ export function makeAthlete(scene,shadow,sunDirection,flight=false){
 
   // Compact touring pack with webbing, zipper pulls and cinch straps.
   oval(body,bib,0,-.084,.003,.192,.116,.131);
-  if(!flight){
+  if(touring){
     const pack=group(body);pack.name='touring-pack';pack.position.set(0,.243,.133);pack.rotation.x=-.047;pack.scale.set(.85,.90,.91);
     // A tapered sack follows the back. The folded lid hangs over the
     // front pocket and the compression straps pinch the side panels.
@@ -238,9 +238,10 @@ function strokeBend(side,axis,spread=.34){
 }
 
 export function makeRider(scene,shadow,sunDirection,land,brakeGrip){
-  const {root,body,head,limbs,mesh,box,group,align,shaft}=makeAthlete(scene,shadow,sunDirection);
+  const {root,body,head,limbs,mesh,box,group,align,shaft}=makeAthlete(scene,shadow,sunDirection,false,!brakeGrip);
   const moves=[],legs=[];
   let dynamic;
+  const targetJoint=V(),targetWrist=V(),priorTip=V();
   const balance=new T.Quaternion(),terrainFrame=new T.Quaternion();
   for(const side of [-1,1]){
     const foot=group(root);foot.name='ski-boot';
@@ -280,9 +281,9 @@ export function makeRider(scene,shadow,sunDirection,land,brakeGrip){
         ankle.copy(foot.position).add(V(.024*edge,.156,.008));
       }
       hipOffset.set(.114*side,-.025-.023*side*hipLoad,-.016).applyQuaternion(body.quaternion);
-      return {ankle,hipOffset,foot};
+      return {ankle,hipOffset,foot,bend:stance?.feet[side<0?0:1].bend??0};
     });
-    moves.push((edge,plant,fly,tuck,compress,stance,s,upperEdge)=>{
+    moves.push((edge,plant,fly,tuck,compress,stance,s,upperEdge,glide,supports)=>{
       const inside=side*upperEdge;
       const hip=body.position.clone().add(hipOffset);
       const axis=hip.clone().sub(ankle).normalize();
@@ -319,6 +320,13 @@ export function makeRider(scene,shadow,sunDirection,land,brakeGrip){
         fore.lerp(V(side*(body.userData.down?0.0238:.019),-.25,body.userData.down?-0.278:-.155),rest).setLength(b);
         el.copy(sh).add(upperArm);hand.copy(el).add(fore);
       }
+      if(glide){
+        // Let the elbows hang beside the ribs. Draw the grips together
+        // as the chest lowers, keeping the forearms ahead of the knees.
+        const joint=targetJoint.set(side*(.071-.061*tuck),-.277+.016*tuck,.058-.056*tuck).add(sh);
+        el.lerp(joint,glide);
+        hand.lerp(joint.set(joint.x-side*(.04+.07*tuck),joint.y-.132+.024*tuck,joint.z-.258-.01*tuck),glide);
+      }
       if(s.guard){
         hand.z+=.17*s.guard;el.z+=.08*s.guard;
         hand.y+=.12*s.guard;
@@ -351,6 +359,16 @@ export function makeRider(scene,shadow,sunDirection,land,brakeGrip){
       }
       if(dynamic)braceArm(sh,el,hand,fall.doll.weight);
 
+      // Keep the grips ahead of the knees without flaring the elbows.
+      const jump=stance?.jump;
+      if(jump){
+        const {weight,gather,reach}=jump;
+        const upper=targetJoint.set(side*(.116+.036*gather),-.255+.042*gather,.008-.064*reach)
+          .setLength(.286).add(sh);
+        el.lerp(upper,weight);
+        const fore=targetWrist.set(side*(.037-.052*gather),-.13+.06*gather,-.253-.038*reach).setLength(.295);
+        hand.lerp(fore.add(upper),weight);
+      }
       const axisPole=V(side*(.21+.107*inside),-.76+.25*tuck+.31*fly,.923+.29*inside+.34*tuck-.87*swing).normalize();
       // Rotate the shaft to meet the snow without telescoping it.
       // Measure pole reach relative to the slope, even as the torso
@@ -362,10 +380,21 @@ export function makeRider(scene,shadow,sunDirection,land,brakeGrip){
         const back=Math.sqrt(1-dy*dy);
         axisPole.lerp(V(side*.32*back,dy,.9474*back),rest).normalize();
       }
+      if(glide){
+        // Hold the baskets just clear on traverses, then stream the
+        // shafts back as the hands come together.
+        const dy=T.MathUtils.clamp((.113+.266*tuck-handHeight)/length,-.64,-.2);
+        const dx=side*(.235+.055*tuck);
+        axisPole.lerp(targetJoint.set(dx,dy,sqrt(1-dx*dx-dy*dy)),glide).normalize();
+      }
       if(stroke){
         const dy=T.MathUtils.clamp((-handHeight+.29*max(0,-sin(phase)))/length,-.985,-.2);
         const span=sqrt(1-dy*dy);
         axisPole.lerp(V(side*.14*span,dy,.99*span),stroke).normalize();
+      }
+      if(jump){
+        const dy=-.63+.30*jump.sweep-.04*jump.reach;
+        axisPole.lerp(targetJoint.set(side*.17,dy,.94),jump.weight).normalize();
       }
       if(fall)axisPole.lerp(V(.71*side,-.06,.7),fall.brace).normalize();
       if(-axisPole.y*length>handHeight+.047){
@@ -444,6 +473,24 @@ export function makeRider(scene,shadow,sunDirection,land,brakeGrip){
           axisPole.copy(shaft.normalize()).applyQuaternion(balance);
         }
       }
+      // An outward correction can push the tip into an uphill bank.
+      // Recheck the new contact locally, limiting lift on abrupt cliffs.
+      priorTip.copy(hand).addScaledVector(axisPole,length);
+      let allowance=.018;
+      for(let pass=0;pass<4;pass++){
+        if(!clearSkis(side,hand,axisPole,sh,el,supports,length,targetJoint,targetWrist)&&pass===0)break;
+        if(pass===3||fall||!stance?.height)break;
+        const point=targetJoint.copy(hand).addScaledVector(axisPole,length).applyQuaternion(root.quaternion);
+        if(pass===0){
+          priorTip.applyQuaternion(root.quaternion);
+          allowance=max(allowance,.85*(stance.height(priorTip.x,priorTip.z)-priorTip.y-(s.air??0)));
+        }
+        const depth=stance.height(point.x,point.z)-point.y-(s.air??0)-allowance;
+        if(depth<=0)break;
+        const lift=targetWrist.set(0,1,0).applyQuaternion(balance);
+        const gain=max(.16,1-lift.dot(axisPole)**2);
+        axisPole.addScaledVector(lift,min(.18,depth/(length*gain))).normalize();
+      }
       align(upper,sh,el);align(sleeve,el,hand);cuff.position.lerpVectors(el,hand,.845);
       const at=t=>hand.clone().addScaledVector(axisPole,t);
       const point=at(length);
@@ -477,7 +524,10 @@ export function makeRider(scene,shadow,sunDirection,land,brakeGrip){
     // Keep contact and edge angle in the existing foot solver. The
     // outside leg carries the turn while the inside knee draws up.
     // Ease into a loaded edge even if the run begins mid-turn.
-    const hipLoad=s.stance&&!brakeGrip?lean*s.stance.grounded*T.MathUtils.smoothstep(s.t??0,0,.48)*
+    // Ground reaction fades as the speed wing takes the load. Leave the
+    // hanging pose, brake handles and suspension to the flight solver.
+    const support=brakeGrip ? .68*(1-T.MathUtils.smoothstep(air,0,.32)) : 1;
+    const hipLoad=s.stance?support*lean*s.stance.grounded*T.MathUtils.smoothstep(s.t??0,0,.48)*
       T.MathUtils.smoothstep(s.v,4,10)*(1-brace)*(1-(s.pole||0))*(1-tuck):0;
     body.position.set(.33*lean+.044*hipLoad,
       .868-.079*edge**2-.156*crouch-.018*hipLoad**2,.093+.104*crouch+.021*hipLoad**2);
@@ -498,8 +548,8 @@ export function makeRider(scene,shadow,sunDirection,land,brakeGrip){
     if(s.stance){
       // Let the shoulders follow the hip transfer through an edge change.
       // Give the angle back at the neck so the gaze still leads the skis.
-      const transfer=brakeGrip||s.fall?0:
-        s.stance.grounded*T.MathUtils.smoothstep(s.v,4,9)*(1-s.pole)*(1-brace);
+      const transfer=s.fall?0:
+        support*s.stance.grounded*T.MathUtils.smoothstep(s.v,4,9)*(1-s.pole)*(1-brace);
       upperEdge=T.MathUtils.lerp(edge,lean,.85*transfer);
       const twist=.098*hipLoad*transfer;
       // Sink into a fast carve. Ease out before impact and on slow entries.
@@ -538,9 +588,47 @@ export function makeRider(scene,shadow,sunDirection,land,brakeGrip){
     }
     if(body.userData.down){
       const ease=restWeight(s);
+      // Stand ready over the boot tongues in the summit portrait.
+      // The bindings stay planted and the eyes stay near the horizon.
+      if(s.summitPreview){
+        body.position.y-=.032;
+        body.position.z-=.042;
+        body.rotation.x-=.147;
+        head.rotation.x+=.12;
+      }
       body.position.y+=0.0737*ease;
       body.position.z-=0.099*ease;
       body.rotation.x+=0.0544*ease; head.rotation.x-=.137+0.0471*ease;
+    }
+    // In a straight glide, flex at the ankles and bring the ribcage forward
+    // over the boots. Give control back to the turn, pole and jump poses.
+    const glide=body.userData.down&&s.stance&&!s.fall?
+      support*s.stance.grounded*T.MathUtils.smoothstep(s.v,1,4)*(1-brace)*
+      (1-T.MathUtils.smoothstep(abs(edge),.06,.82))*
+      (1-max(s.pole||0,s.jumpLoad||0,s.brake||0,s.pivot?.weight||0)):0;
+    // Preserve the original response through turns, landings and stops.
+    // The shoulders counter the leg motion while the gaze stays level.
+    const straight=glide&&s.stance.rebound!=null?glide*
+      (1-T.MathUtils.smoothstep(max(abs(edge),abs(lean),abs(plant)),.02,.24)):0;
+    const flex=straight?s.stance.rebound*straight:0;
+    if(glide){
+      const counter=flex*(1.7-.5*tuck);
+      body.position.y+=flex;
+      body.rotation.x-=counter;
+      head.rotation.x+=counter;
+      body.position.y+=glide*(.046+.035*tuck);
+      body.position.z-=.078*glide;
+      const fold=glide*(.214-.09*tuck);
+      body.rotation.x-=fold;
+      head.rotation.x+=fold*.68;
+    }
+    if(s.stance?.jump){
+      const {fold,gather,reach}=s.stance.jump;
+      const bend=fold*(.082+.107*gather-.035*reach);
+      body.rotation.x-=bend;
+      head.rotation.x+=bend*.83;
+      body.position.y+=fold*(.048-.061*gather+.02*reach);
+      body.position.z-=fold*(.04+.029*reach);
     }
     dynamic=poseFall(root,body,head,s.fall);
     const supports=legs.map(leg=>leg(edge,fly,s.stance,hipLoad));
@@ -562,11 +650,11 @@ export function makeRider(scene,shadow,sunDirection,land,brakeGrip){
       }
       // Move the pelvis vertically in the world, leaving the two fitted
       // boots where they are. Each knee solves its own remaining travel.
-      if(!brakeGrip&&s.stance.absorb){
-        body.position.add(V(0,s.stance.absorb,0).applyQuaternion(root.quaternion.clone().invert()))
+      if(support&&s.stance.absorb){
+        body.position.add(V(0,support*s.stance.absorb*(1-straight),0).applyQuaternion(root.quaternion.clone().invert()))
       }
       fitPelvis(body.position,supports,s.stance.brace);
     }
-    return moves.map(move=>move(edge,plant,fly,tuck,compress,s.stance,s,upperEdge));
+    return moves.map(move=>move(edge,plant,fly,tuck,compress,s.stance,s,upperEdge,glide,supports));
   };
 }

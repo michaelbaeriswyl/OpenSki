@@ -61,7 +61,9 @@ export function outerwear(mount,board,opt) {
         const z=Math.sin(j*2*Math.PI/n)
         const front=z<0
         const start=front?0:2,stop=front?11:12
-        const amount=(front?legCut[11]:legCut[12])*smoothstep(Math.abs(z),.08,.78)
+        // A snowboard carve keeps the two knees apart. Preserve more
+        // of the rear panel's roundness instead of pulling it flat.
+        const amount=(front?legCut[11]:board?.46:legCut[12])*smoothstep(Math.abs(z),.08,.78)
         for(let row=start+1;row<stop;row++){
           const t=(row-start)/(stop-start)
           const u=t+(front?legCut[13]:legCut[14])*t*(1-t)
@@ -72,17 +74,23 @@ export function outerwear(mount,board,opt) {
       }
     }
     for(const child of m.children)if(child.isMesh)child.visible=false
-    // Extra fabric across the snowboarder's upper thighs. Leave the knee
-    // seam alone and blend back to the original waistband under the coat.
-    const room=board?new Float32Array(p.count):null
+    // Carry fullness from the thigh to the hip. Keep the knee seam and
+    // waistband fixed so the extra cloth doesn't shift the boots or coat.
+    const room=new Float32Array(p.count)
     const ripples=new Float32Array(p.count)
+    const gather=board?new Float32Array(p.count):null
     for(const i of indices){
       const y=p.getY(i),x=p.getX(i),z=p.getZ(i)
-      if(room)room[i]=smoothstep(y,.28,.53)*(1-smoothstep(y,.65,.94))
+      room[i]=(board?smoothstep(y,.12,.39):smoothstep(y,.21,.53))*(1-smoothstep(y,.76,.99))
+      // Keep tension across the kneecap while leaving room underneath.
+      if(board){
+        const front=smoothstep(-z,0,.10)
+        gather[i]=1-(.87-.53*front)*(1-smoothstep(y,.33,.74))
+      }
       ripples[i]=smoothstep(y,.16,.31)*(1-smoothstep(y,.55,.78))*Math.sin(19*y+12*x+8*z)
     }
     free.fill(1)
-    return {m,p,kneeEnd,free,room,indices,bridge:new Float32Array(bridges),ripples,rest:p.array.slice()}
+    return {m,p,kneeEnd,free,room,gather,indices,bridge:new Float32Array(bridges),ripples,rest:p.array.slice()}
   })
   const pelvis=new Quaternion().setFromAxisAngle(new Vector3(0,1,0),board?-Math.PI/2:0)
   const frame=new Quaternion(),inv=new Quaternion(),local=new Quaternion(),axis=new Vector3(1,0,0)
@@ -106,13 +114,13 @@ export function outerwear(mount,board,opt) {
     frame.multiply(tilt.setFromAxisAngle(axis,Math.min(.85,.035+.65*angle)*(.10+.74*foldOver)*(1-collapse)))
     local.copy(body.quaternion).invert().multiply(frame)
     seat.quaternion.copy(local)
-    seat.position.set(0,-.127,0).applyQuaternion(local)
-    seat.scale.set(.131,.083,.083)
+    seat.position.set(0,-.143,0).applyQuaternion(local)
+    seat.scale.set(board?.164:.155,.112,.102)
     for(const {geometry,p,rest,weights} of cloth){
       for(const [i,w,drop,crease,bias,loft,seatEase] of weights){
         const x=rest[i*3],y=rest[i*3+1],z=rest[i*3+2]+foldOver*(.24*loft-.021*seatEase)
         // Ease over the outside thigh. The low back stays over the seat.
-        v.set(x*(board?1.04+drop*(.038+ease):.985+drop*(ease*.65-.013)),y-drop*(board?.02:.024),z*(board?1.10+.064*drop:1.05+.05*drop)-.009)
+        v.set(x*(board?1.04+drop*(.078+ease):.985+drop*(ease*.65+.023)),y-drop*(board?.02:.024),z*(board?1.10+.11*drop:1.05+.084*drop)-.009)
           .applyQuaternion(local)
         const strain=clamp((y-v.y)*6,-.3,.9)
         const fold=w*(1-w)*strain*(.046+.069*crease)
@@ -132,7 +140,7 @@ export function outerwear(mount,board,opt) {
     toHip.setPosition(v)
     if(bendKnees)bendKnees()
     let side=-1
-    for(const {m,p,kneeEnd,free,room,indices,bridge,rest,ripples} of thighs){
+    for(const {m,p,kneeEnd,free,room,gather,indices,bridge,rest,ripples} of thighs){
       m.updateMatrix()
       fromLeg.multiplyMatrices(toHip,m.matrix)
       toLeg.copy(fromLeg).invert()
@@ -145,24 +153,38 @@ export function outerwear(mount,board,opt) {
         }
       }
       const pulse=state?.021*state.wave+side*(.019*state.ripple+.013*state.turn)+.022*state.bend:0
+      const legSide=side
       side=1
       for(const i of indices){
-        const allowance=room?room[i]:0
-        const scale=1+ripples[i]*pulse+.11*allowance
+        const allowance=room[i]
+        const scale=1+ripples[i]*pulse+(board?.19:.09)*allowance
         const shape=bendKnees&&i<kneeEnd*2.5?p.array:rest
-        const x=shape[3*i]*scale,y=shape[3*i+1],z=shape[3*i+2]*scale
+        const x=shape[3*i]*(scale+(board?0:.075)*allowance),y=shape[3*i+1],z=shape[3*i+2]*scale
         v.set(x,y,z).applyMatrix4(fromLeg)
-        const tuck=smoothstep(v.y,legCut[15],-.194)
+        // Carry the inner panel toward the seat without pushing the outer
+        // seam past the coat. This also works across a rotated board stance.
+        const drapeIn=allowance*smoothstep(-legSide*x,.015,.095)
+        v.x-=legSide*drapeIn*(board?.026:.019)
+        v.y-=drapeIn*.012
+        // A wide stance needs separate thigh volume until the fabric is
+        // actually inside the jacket. Ease into the waistband over the hem.
+        // A raised knee can reach waist height. Only gather cloth that
+        // also lies near the hip along the length of the boarder's thigh.
+        const tuck=board?smoothstep(v.y,-.314,-.189)*gather[i]
+          :smoothstep(v.y,legCut[15]-.055,-.189)
         if(bendKnees)free[i]=1-smoothstep(v.y,-.257,-.208)
         const inner=smoothstep(v.y,-.153,-.055)
         const belt=state?state.gather*smoothstep(v.y,-.14,-.025):0
-        const loosen=allowance ? allowance*(1-smoothstep(v.y,-.265,-.122)) : 0
-        const width=(board?.206:.178)-.022*inner-(board?.029:.023)*belt+.031*loosen
-        const depth=.122-.046*inner-.008*belt+.017*loosen
+        const loosen=allowance*(1-smoothstep(v.y,-.303,-.185))
+        const width=(board?.212:.186)-.026*inner-(board?.029:.023)*belt+.043*loosen
+        const depth=(board?.14:.126)-.049*inner-.008*belt+.038*loosen
         const r2=(v.x/width)**2+((v.z+.009)/depth)**2
         if(tuck>0&&r2>1){
           const scale=1+tuck*(1/Math.sqrt(r2)-1)
           v.x*=scale;v.z=(v.z+.009)*scale-.009
+          v.applyMatrix4(toLeg)
+          p.setXYZ(i,v.x,v.y,v.z)
+        }else if(drapeIn){
           v.applyMatrix4(toLeg)
           p.setXYZ(i,v.x,v.y,v.z)
         }else p.setXYZ(i,x,y,z)
@@ -175,6 +197,12 @@ export function outerwear(mount,board,opt) {
           const i=bridge[j]+2,lo=bridge[j+1]+2,hi=bridge[j+2]+2
           xyz[i]+=free[bridge[j]/3]*((bridge[j+3]-1)*xyz[i]+xyz[lo]*bridge[j+4]+xyz[hi]*bridge[j+5])
         }
+      }
+      // Relax the transition along the fabric grain so the hem doesn't
+      // leave a sharp corner where the trousers emerge during a tuck.
+      const stride=kneeEnd/4*3,points=p.array
+      for(let j=6*stride;j<13*stride;j++){
+        points[j]+=.23*(points[j-stride]+points[j+stride]-2*points[j])
       }
       p.needsUpdate=true
       refitNormals(m.geometry)

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 // Use the rendered terrain overlay, including Leaflet pan and zoom, to
 // exercise the same click or tap as a player. No access to game state.
 export async function pickOnMap(page,{x,z},touch=false){
+  if(await page.isVisible('#mountainMap'))await page.click('#show2d');
   const map=page.locator('#map');
   await map.waitFor();
   await page.waitForFunction(()=>document.querySelector('#map .leaflet-image-layer')?.width>0);

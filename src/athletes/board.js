@@ -1,3 +1,6 @@
+import {pattern,bootFinish} from '../rendering/ski-kit.mjs';
+import {absorption,glideSpring} from './absorption.js';
+import {makeAirbornePose} from './airborne.js';
 import {crossSupport} from './base-contact.js';
 import {restWeight} from './idle.js';
 import {landingFlex,braceSpine,hinge,seatHips} from './knees.js';
@@ -157,18 +160,60 @@ function waist(thigh,side){
   thigh.geometry.computeVertexNormals();
 }
 
+// Soft boot and ratchet binding in the same millimetre-based pattern
+// as the skier's hardware. Keep the footbed on the 18 mm deck and the
+// back of the boot inside the highback. One rigid batch per foot.
+function softBoot(side){
+  const {surface,piece,finish}=pattern();
+  const rubber=0x131921,leather=0x29303a,trim=0x080c12,steel=0x777b7d;
+  surface(.42,.08);
+  piece([[18,66,-146,146,trim],[25,72,-146,146,midnight],[38,70,-144,142,rubber]],12,.48);
+  surface(.71,.02);
+  piece([[36,66,-145,129,rubber],[48,69,-149,130,trim],[58,67,-149,128,rubber],
+    [68,63,-144,124,leather],[86,62,-137,120,leather],[106,63,-106,116,rubber],
+    [132,64,-84,115,leather],[165,64,-57,110,rubber],[198,68,-54,106,leather],
+    [232,66,-54,106,trim]],16,.67);
+  surface(.36,.07);
+  piece([[26,67,93,143,midnight],[56,74,101,147,trim],[112,73,107,146,leather],
+    [162,70,104,139,leather],[212,64,100,131,leather],[222,63,100,129,0xe58b25],
+    [251,57,96,125,leather],[261,49,97,122,leather]],12,.55);
+  for(const [y,z] of [[93,-131],[146,-70]]){
+    surface(.47,.035);
+    piece([[y-24,65,z-9,z+8,trim],[y-14,76,z-18,z+30,leather],
+      [y+9,76,z-15,z+33,leather],[y+18,66,z-3,z+32,rubber]],10,.46);
+    surface(.29,.43);
+    piece([[y-14,8,z-15,z+20,trim,side*73],[y+6,11,z-15,z+20,steel,side*73],
+      [y+12,9,z-10,z+16,chrome,side*73]],6);
+  }
+  return finish();
+}
+
 export function makeBoard(mount,bind,sunGLSL,land){
-  const {root,body,head,limbs,mesh,box,group,align}=makeAthlete(mount,bind,sunGLSL);
+  const {root,body,head,limbs,mesh,group,align}=makeAthlete(mount,bind,sunGLSL);
   root.name='board';
   const base=mesh(root,deck(),0xffffff);base.name='deck';
+  base.material=new T.MeshStandardMaterial({vertexColors:true,roughness:.32,metalness:.045});
+  base.material.defines.SKI_HARDWARE=1;
+  const boots=bootFinish();
   base.userData.runningEdge={first:0,last:50*2,step:2,other:1,count:stations.length*2};
   for(const x of [-.094,0,.094])bind?.(root,[x,.015,-.73],[x,.015,.73],.06);
-  function solve(a,b,direction,length,joint,first,second){
+  function solve(a,b,direction,length,joint,first,second,drawIn=0){
     const ab=b.clone().sub(a).normalize();
     direction.addScaledVector(ab,-direction.dot(ab)).normalize();
     const h=sqrt(max(0,length*length-.25*a.distanceToSquared(b)));
     joint.position.lerpVectors(a,b,.5).addScaledVector(direction,h);
     if(dynamic)joint.position.copy(dynamic.bend(a,b,joint.position,length,.091,joint));
+    if(drawIn){
+      // Measure from the torso, so the elbow stays tucked on either edge.
+      // Reuse the solve vectors to swing the upper arm toward the side seam.
+      ab.subVectors(joint.position,a);
+      direction.copy(down).applyQuaternion(body.quaternion);
+      const angle=ab.angleTo(direction);
+      ab.applyAxisAngle(direction.crossVectors(ab,direction).normalize(),drawIn*angle);
+      joint.position.copy(a).add(ab);
+      // Keep the forearm aimed at the moving glove target at its full length.
+      b.sub(joint.position).setLength(length).add(joint.position);
+    }
     align(first,a,joint.position);align(second,joint.position,b);
   }
   const poses=[];
@@ -177,16 +222,10 @@ export function makeBoard(mount,bind,sunGLSL,land){
     const boot=group(root);boot.name='binding';
     boot.position.z=side*.282;boot.rotation.y=-Math.PI*.5-side*.265;
     bind?.(boot,[0,.085,-.096],[0,.085,.094],.088);
-    box(boot,ink,0,.04,0,.142,.04,.292,.016);
-    box(boot,midnight,0,.1,0,.138,.12,.287,.044);
-    box(boot,ink,0,.16,.051,.14,.18,.16,.038);
-    box(boot,ice,0,.142,.134,.144,.21,.031,.014).rotation.x=.14;
-    box(boot,saffron,0,.211,.148,.122,.03,.018);
-    box(boot,ice,0,.123,-.076,.153,.076,.057,.02).rotation.x=.39;
-    box(boot,chrome,side*.078,.135,-.075,.014,.032,.039);
+    mesh(boot,softBoot(side),0xffffff).material=boots;
     const {shin,thigh,knee,upper,sleeve:lower,shoulder,elbow,glove:hand,cuff}=limbs(side,'relaxed');
     waist(thigh,side);
-    poses.push((lean,brake,fly,tuck,pump,fall,guard,rest,turn,counterReach)=>{
+    poses.push((lean,brake,fly,tuck,pump,fall,guard,rest,turn,counterReach,jump)=>{
       const hip=V(0,0,side*.121).add(body.position),ankle=V(0,.157,side*.282);
       const bend=V(1,.1,side*.22-.09+.23*guard);
       if(fall){
@@ -200,21 +239,23 @@ export function makeBoard(mount,bind,sunGLSL,land){
         thigh.rotateY(-Math.PI/2);
       }
       const shoulderWidth=body.userData.down?.194+body.userData.shoulderEase:.216;
-      const sh=shoulder.position.copy(V(side*shoulderWidth,body.userData.down?.374:.397,0).applyQuaternion(body.quaternion).add(body.position));
+      // Leave room for the sleeve to roll up as the rider reaches across the board.
+      const sh=shoulder.position.copy(V(side*shoulderWidth,body.userData.down?.354:.397,0).applyQuaternion(body.quaternion).add(body.position));
       // The left hand leads the nose. Drop the trailing hand on toe
       // edge, reach through the front knee on heels, open up in the air.
       const span=.33+.15*fly+.065*brake-.08*tuck-.052*side;
       const aim=V(.067+.08*lean+.11*side*pump+.15*brake+.12*side,
         -.493+.15*fly+.075*brake-side*(.066*lean+.041),side*span);
+      const relax=side<0&&!fall?(1-fly)*(1-guard)*(1-.55*tuck):0;
       if(side<0){
-        // A hanging arm rolls away from the carve with the deck.
-        // Aim through the turn in the heading frame, keeping the
-        // shoulder and two-link elbow free to follow the torso.
-        aim.x+=.298*turn+.124*abs(turn);
-        // Keep the lead glove near the hip as the shoulder opens.
-        // Bring it slightly closer so the elbow stays bent on both edges.
-        aim.y+=(.069+clamp(-root.rotation.x*.30,-.10,.10))*abs(turn)-.075*turn;
-        aim.z+=.09*turn+.056*abs(turn);
+        // The glove settles alongside the thigh between turns. As the
+        // knees load, reach over the nose rather than across the torso.
+        const reach=gloveTurn*relax;
+        const load=reach*reach*(2-reach*reach);
+        aim.x+=.018*relax+.021*reach;
+        aim.y-=.068*relax+.063*turn-.119*load;
+        aim.z+=.095*relax-.151*load+.012*reach;
+        // Counter the board roll immediately, even while the hand trails.
         aim.applyAxisAngle(lengthwise,.52*turn);
         aim.z+=.51*guard;aim.y+=.12*guard;
       }else{
@@ -223,6 +264,13 @@ export function makeBoard(mount,bind,sunGLSL,land){
         aim.x-=.145*counterReach;
         aim.y+=.122*abs(counterReach)+.066*counterReach;
         aim.z+=.105*abs(counterReach);
+      }
+      if(jump){
+        // Draw in the arms over the apex and reopen for touchdown.
+        const gather=jump.fold*jump.gather;
+        aim.z-=side*.064*gather;
+        aim.y-=.065*gather-.024*jump.weight*jump.reach;
+        aim.x+=.04*gather;
       }
       if(fall){
         const brace=side===fall.side?V(.31*side,.09-sh.y,.25*side):V(-.25*side,.08,.52*side);
@@ -247,17 +295,25 @@ export function makeBoard(mount,bind,sunGLSL,land){
           hand.position.copy(root.worldToLocal(world)).sub(sh).clampLength(.08,.623).add(sh);
         }
       }
-      const out=V(-1,fall?-.45+.98*fall.brace:-.45,side*.18+.65*guard);
+      const out=V(-1,fall?-.45+.98*fall.brace:-.45,side*.18+.65*guard+.17*relax);
+      if(relax)out.z+=relax*(.18*elbowTurn+.12*elbowTurn*elbowTurn);
       if(rest)out.lerp(V(-.62,-.18,.6*side),rest);
       if(dynamic)out.lerp(dynamic(side,'elbow').sub(sh).normalize(),fall.doll.weight);
-      solve(sh,hand.position,out,.315,elbow,upper,lower);
-      cuff.position.lerpVectors(elbow.position,hand.position,.76);cuff.quaternion.copy(lower.quaternion);
+      const drawIn=side<0&&!fall ? .30*(1-rest)*(1-fly)*(1-guard) : 0;
+      solve(sh,hand.position,out,.315,elbow,upper,lower,drawIn);
+      cuff.position.lerpVectors(elbow.position,hand.position,.845);cuff.quaternion.copy(lower.quaternion);
+      // Align the glove's wrist axis with the forearm as the rider reaches.
+      hand.quaternion.setFromUnitVectors(down,wrist.subVectors(hand.position,elbow.position).normalize());
+      if(relax)hand.rotateX(-relax*(1-rest)*(.15+.32*(elbowTurn-gloveTurn)));
     });
   }
   const counter=new T.Quaternion(),angles=new T.Euler();
   const vertical=V(0,1,0),lengthwise=V(0,0,1);
-  let previousTime,previousHeading,terrainTilt,landingLoad,rearTurn=0;
-  return (s,dt)=>{
+  let previousTime,previousHeading,terrainTilt,landingLoad,rearTurn=0,rebound=0;
+  let elbowTurn=0,gloveTurn=0,previousTurn=0;
+  const down=V(0,-1,0),wrist=V(),spring=glideSpring(),airborne=makeAirbornePose(land);
+  return (s,dt,trajectory=s,packed=1)=>{
+    const jump=airborne(trajectory);
     const fly=T.MathUtils.smoothstep(s.air,0,.52);
     const pressure=s.boardLean??s.edge;
     const brake=s.brake*(1-fly),edge=pressure*(1-brake);
@@ -270,6 +326,7 @@ export function makeBoard(mount,bind,sunGLSL,land){
     const reachForward=bounce*T.MathUtils.smoothstep(age,.10,.38);
     const lean=edge-.73*brake;
     const fall=s.fall,slide=fall?fall.side*fall.drop:0;
+    const sameFrame=s.t===previousTime&&dt===0;
     const continuous=dt>0&&s.t>previousTime&&s.t-previousTime<=dt*1.8;
     previousTime=s.t;
     const limit=continuous&&!fall&&(s.air||s.landing)?11*dt:0;
@@ -317,6 +374,21 @@ export function makeBoard(mount,bind,sunGLSL,land){
     body.position.z+=.035*(s.jumpLoad||0);
     const soak=landingFlex(s,s.air&&s.air<1.5?land?.slope?.(s.x,s.z,1):null);
     body.position.y-=.17*soak;
+    // The board remains rigid. Soften both knees over a roller and
+    // counter-rotate the chest and gaze as on skis. Blend out for carves.
+    const c=cos(s.heading),d=sin(s.heading);
+    const glide=(fall||s.air||s.avoid||s.pivot)?0:T.MathUtils.smoothstep(s.v,1,4)*
+      (1-T.MathUtils.smoothstep(abs(edge),.06,.68))*
+      (1-max(s.pole||0,s.jumpLoad||0,brake,s.landing||0,s.guard||0));
+    const relief=glide?absorption(s,(r,b)=>land.height(s.x+c*r-d*b,s.z+d*r+c*b)-s.y):0;
+    const target=glide*(spring(s,dt,relief,packed)-.003*(1-tuck));
+    // Keep load transfer continuous at a sudden crest or obstacle.
+    const travel=.22*dt;
+    rebound=continuous?clamp(target,rebound-travel,rebound+travel):target;
+    const ready=(s.summitPreview&&!fall)?1:0;
+    const gather=jump?jump.fold*jump.gather:0;
+    body.position.y+=rebound-.018*ready-.041*gather;
+    body.position.z-=glide*.006+.023*ready+.012*gather;
     if(s.avoid){
       body.position.x+=.79*s.avoid.x;
       body.position.z+=.82*s.avoid.z;
@@ -333,6 +405,9 @@ export function makeBoard(mount,bind,sunGLSL,land){
     body.rotation.set(-.115-.09*reachForward-.105*crouch-.115*tuck+.048*fly-.105*soak,
       -.92-.08*edge-.30*turn+.14*brake+.22*fly,-.038-.064*tuck-.061*cycle-.12*reachForward,'YXZ');
     head.rotation.set(.105+.10*crouch+.12*tuck,clamp(-body.rotation.y-yaw-.34*pressure,-.95,1.07),.07*lean);
+    const hingeForward=glide*(.074-.045*tuck)+ready*.055+rebound*1.35+.088*gather;
+    body.rotation.x-=hingeForward;
+    head.rotation.x+=hingeForward*.75;
     angles.set(-.71*root.rotation.x*(1-fly),0,-.66*root.rotation.z*(1-fly),'ZXY');
     body.quaternion.premultiply(counter.setFromEuler(angles));
     if(fall){
@@ -353,9 +428,18 @@ export function makeBoard(mount,bind,sunGLSL,land){
       if(span>limit)p.sub(V(0,.157,0)).multiplyScalar((limit-.162)/(span-.161)).add(V(0,.157,0));
     }
     const rest=restWeight({...s,edge:pressure});
+    // The shoulder turns with the chest. The elbow follows first and
+    // the glove settles last. Reset on cuts, preserve paused re-renders.
+    if(continuous&&!fall){
+      // Sample halfway through each step for consistent lag at 30–120 Hz.
+      const lastElbow=elbowTurn;
+      elbowTurn=T.MathUtils.damp(elbowTurn,(previousTurn+turn)*.5,24,dt);
+      gloveTurn=T.MathUtils.damp(gloveTurn,(lastElbow+elbowTurn)*.5,16,dt);
+    }else if(fall||!sameFrame)elbowTurn=gloveTurn=turn;
+    previousTurn=turn;
     // Let the trailing hand follow the weight transfer a beat later.
     rearTurn=continuous&&!fall?T.MathUtils.damp(rearTurn,edge,13,dt):edge;
     const counterReach=fall?0:rearTurn*(1-fly)*(1-guard)*(1-brake);
-    for(const pose of poses)pose(lean,brake,fly,tuck,cycle,fall,guard,rest,turn,counterReach);
+    for(const pose of poses)pose(lean,brake,fly,tuck,cycle,fall,guard,rest,turn,counterReach,jump);
   };
 }

@@ -153,12 +153,20 @@ export function lifts(scene,land,sky,horizon,light){
   coatedMetal(steel,light);coatedMetal(wheels,light);
   castStructure(steel,wheels,cables);
   scene.add(steel,wheels);
+  const visible=new Int32Array(stations.length).fill(-1);
   return (x,z)=>{
-    let count=0;
+    let count=0,changed=false;
     for(let i=0;i<stations.length;i++){
       const p=stations[i];
-      if(Math.hypot(x-p.x,z-p.z)<164)wheels.setMatrixAt(count++,frames[i]);
+      if(Math.hypot(x-p.x,z-p.z)>=164)continue;
+      if(visible[count]!==i){
+        visible[count]=i;
+        wheels.setMatrixAt(count,frames[i]);
+        changed=true;
+      }
+      count++;
     }
-    wheels.count=count;wheels.instanceMatrix.needsUpdate=true;
+    wheels.count=count;
+    if(changed)wheels.instanceMatrix.needsUpdate=true;
   };
 }

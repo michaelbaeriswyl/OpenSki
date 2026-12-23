@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {buildSync} from 'esbuild';
 import {chromium,webkit} from 'playwright';
-import {testHudTaps} from './hud.mjs';
+import {checkHudLayout,testHudTaps} from './hud.mjs';
 
 // Run the real controls without a GPU or a mountain. Check the input sampled
 // by physics, including cases where the browser never delivered a release.
@@ -26,11 +26,12 @@ try{
   await page.addScriptTag({content:script});
   for(const [width,height] of [[320,568],[390,844],[844,390]]){
     await page.setViewportSize({width,height});
+    await page.evaluate(()=>document.body.dataset.mode='ski');
+    await checkHudLayout(page);
     await page.evaluate(()=>{
-      document.body.dataset.mode='ski';
       const check=(ok,label)=>{if(!ok)throw Error(label)};
       const canceled=(el,type)=>!el.dispatchEvent(new Event(type,{bubbles:true,cancelable:true}));
-      for(const el of document.querySelectorAll('#mountain,#speed,#miniButton,#touch button')){
+      for(const el of document.querySelectorAll('#mountain,#tools button,#miniButton,#touch button')){
         const style=getComputedStyle(el);
         check((style.userSelect||style.webkitUserSelect)==='none','selectable HUD');
         check(canceled(el,'selectstart')&&canceled(el,'contextmenu'),'unguarded long press');

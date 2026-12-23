@@ -69,7 +69,7 @@ export function tailorSleeve(upper){
       if(t<.58)y=t*(length-inset)/.58;
       // Shape the cap before solving the sleeve normals.
       const cap=g.userData.shoulderSlope;
-      if(cap && t<0)y*=.56;
+      if(cap && t<0)y*=g.userData.capHeight??.56;
       const slope=cap && t<.25?cap*(1-T.MathUtils.smoothstep(t,-.2,.25)):0;
       if(t>1.42){
         const advance=(t-1.42)*(reach-inset)/.58;

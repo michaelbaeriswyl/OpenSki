@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import {gunzipSync} from 'node:zlib';
 import {setSpruce,winterCrown,winterTexture} from '../src/rendering/winter-spruce.js';
 import {setFabric,reliefMap} from '../src/rendering/scan-fit.mjs';
+import {backdrop} from '../src/rendering/forest-distance.js';
 import {forestFill} from '../src/rendering/forest-fill.js';
 import {settings} from '../src/rendering/look.js';
 import {terrain} from '../src/world/terrain.js';
@@ -38,6 +39,12 @@ const layers=['height','horizon','water','trees'].map((name,i)=>{
   return i<2?new Int16Array(data.buffer):data;
 });
 const land=terrain(...layers,features,world=>forestFill(world,settings.forestFill));
+// Root contact samples only the containing cell, even at its edges.
+land.trees.forEach((tree,index)=>{
+  if(!tree)return;
+  const x=tree.x-12*(index%500),z=tree.z-12*Math.floor(index/500);
+  assert(Math.min(x,z,12-x,12-z)>1.2,'Tree contact extends outside its cell');
+});
 let count=0;
 for(const tree of land.scatter){
   if(!tree.supplemental)continue;
@@ -50,3 +57,18 @@ for(const tree of land.scatter){
 }
 assert(count>0);
 console.log('Verified both spruce meshes, atlas coverage, garment detail and',count,'extra tree contacts.');
+
+// Stands are cosmetic. Check every centre against the map in metres,
+// independently of the relief grid used to scatter them.
+const woodland=Buffer.from(features.woodland50,'base64');
+assert.equal(woodland.length,45000);
+let stands=0;
+backdrop(land,2000,(x,y,z,h)=>{
+  assert.ok(h<0&&Number.isFinite(y));
+  assert.ok(Math.max(Math.abs(x-3000),Math.abs(z-3000))>=3100);
+  const column=Math.floor((x+12000)/50),row=Math.floor((z+12000)/50);
+  assert.ok(woodland[row*75+(column>>3)]&(1<<(column&7)));
+  stands++;
+});
+assert.ok(stands>0);
+console.log('Verified',stands,'distant stands inside the mapped woodland cells.');

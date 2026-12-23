@@ -1,6 +1,6 @@
 import {winterTexture,winterCrown} from './winter-spruce.js';
 import {branchPowder} from './branch-powder.js';
-import {powderLightGLSL} from './water.js';
+import {crownLightGLSL} from './crown-light.js';
 import {rootRadius,crownScale} from '../world/spruce.js';
 import {bark} from './detail.js';
 import * as T from 'three';
@@ -254,7 +254,7 @@ function cardVisibility(mesh,list){
     let dirty=false;
     for(const bin of bins.values()){
       const show=frustum.intersectsBox(bin.box)&&Math.max(0,bin.box.min.x-camera.x,camera.x-bin.box.max.x)**2+
-        Math.max(0,bin.box.min.z-camera.z,camera.z-bin.box.max.z)**2<1801**2;
+        Math.max(0,bin.box.min.z-camera.z,camera.z-bin.box.max.z)**2<1151**2;
       if(show!==bin.show){bin.show=show;dirty=true}
     }
     if(!dirty)return;
@@ -323,7 +323,7 @@ function wetBark(sky,horizon){
 function lightCrown(shader,sky,horizon,near){
   Object.assign(shader.uniforms,{edFirFinish:sky.edFirFinish,edFir:sky.edFir,edPine:sky.edPine,firSun:sky.sun,firNoon:sky.noon,firHorizon:horizon,firShelter:sky.skyLoss});
   const film=near?'varying vec4 wetBough;\n':'';
-  shader.vertexShader=film+powderLightGLSL+`
+  shader.vertexShader=film+crownLightGLSL+`
     uniform vec3 firSun;uniform float edFir,edPine,edFirFinish;
     uniform float firNoon;
     uniform sampler2D firHorizon,firShelter;
@@ -339,20 +339,7 @@ function lightCrown(shader,sky,horizon,near){
     float direct=daylight*smoothstep(-.07,.75,firSun.y+.17*clamp(facing,-1.,1.));
     // Share the powder's skylight, noon grade and terrain shadow.
     float blocked=smoothstep(0.,.035,firSun.y)-daylight;
-    vec3 snow=powderLight(1.,direct);
-    snow+=vec3(.044,.042,.033)*(1.-smoothstep(.42,.81,snow.g));
-    snow*=1.+.32*(1.-smoothstep(0.,.035,firSun.y))-.07*blocked;
-    snow=mix(snow,snow*vec3(.86,.99,1.06)+vec3(.04,.065,.072),firNoon);
-    snow*=1.-vec3(.272,.248,.217)*blocked;
-    snow*=1.-.113*firNoon*(1.-smoothstep(.83,1.24,snow.g));
-    vec3 bright=max(snow-.78,vec3(0.));
-    capLight=snow-firNoon*bright*bright/(bright+.19);
-    // The capped branches receive less skylight inside a shaded stand.
-    // Attenuate the material's reflection along with the diffuse return.
-    capLight*=mix(vec3(1.),vec3(1.07,1.,.913),direct);
-    capLight*=1.-blocked*(vec3(.166,.21,.285)+.066*(1.-firNoon));
-    // A branch near the crown or the outer edge sees more sky. Estimate
-    // exposure once per vertex in tree space. Use the same sun as the snow.
+    capLight=crownLight(direct,blocked,firNoon,firSun.y);
     vec2 radial=side/instanceMatrix[1].y;
     float radius=length(radial);
     float level=clamp(height/instanceMatrix[1].y,0.,1.);
@@ -473,7 +460,7 @@ export function firs(scene,land,profile,sky,horizon){
         habit=2.*fract(vec2(dot(centre.xz,vec2(.1027,.0593)),dot(centre.xz,vec2(.1741,.0851))))-1.;
         float onset=fract(dot(centre.xz,vec2(.073,.057)))*10.;
         blend=smoothstep(40.+onset,70.+onset,distance(centre,cameraPosition));
-        coverage=1.-smoothstep(1450.,1800.,rangeXZ);`);
+        coverage=1.-smoothstep(890.,1150.,rangeXZ);`);
       shader.fragmentShader='flat varying vec2 habit; varying float blend,coverage;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
         #include <map_fragment>
         diffuseColor.rgb/=max(${mat===foliage?'.24':'.22'},diffuseColor.a);`);
@@ -634,7 +621,7 @@ export function firs(scene,land,profile,sky,horizon){
     // between the card fade and the high-detail instance radius.
     const {x,z}=camera;
     for(const b of batches){
-      b.mesh.visible=(b.x-camera.x)**2+(b.z-camera.z)**2<2160**2;
+      b.mesh.visible=(b.x-camera.x)**2+(b.z-camera.z)**2<1510**2;
       if(b.mesh.visible){b.cull(frustum,camera);b.mesh.visible=b.mesh.count>0;}
     }
     if(Math.hypot(x-lastX,z-lastZ)<4&&Math.abs(camera.y-lastY)<4&&!turned(frustum))return shed?.(nearby,frustum,camera,time);

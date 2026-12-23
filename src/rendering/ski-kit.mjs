@@ -2,7 +2,7 @@ import {BufferGeometry,Float32BufferAttribute,Color,MeshStandardMaterial,DoubleS
 
 // Profiles use millimetres in the local boot or hand frame. Bake the
 // surface colours and join the parts once, keeping the running ski separate.
-function pattern(){
+export function pattern(){
  const xyz=[],rgb=[],index=[],colour=new Color(),response=[]
  let finishPair
  function surface(roughness,metalness){finishPair=[roughness,metalness]}
@@ -113,7 +113,7 @@ function hardFinish(params){
  material.defines.SKI_HARDWARE=1
  return material
 }
-function bootFinish(){
+export function bootFinish(){
  const material=hardFinish({vertexColors:true})
  material.userData.finish='boot-and-binding'
  material.onBeforeCompile=shader=>{
@@ -128,12 +128,17 @@ function bootFinish(){
  return material
 }
 
+export function coatedFinish(params,roughness){
+ const material=new MeshStandardMaterial({...params,roughness})
+ material.defines.COATED_FABRIC=1
+ return material
+}
 export function fitEquipment(mount){
  const boot=bootShell(),moulded=bootFinish()
  const lacquer=hardFinish({vertexColors:true,roughness:.32,metalness:.045,side:DoubleSide})
  const shaft=hardFinish({color:0x242933,roughness:.31,metalness:.46})
  const tip=hardFinish({color:0xef8919,roughness:.34,metalness:.22})
- const finish=new MeshStandardMaterial({vertexColors:true,roughness:.63,metalness:.045})
+ const finish=coatedFinish({vertexColors:true},.54)
  for(const foot of mount.getObjectsByProperty('name','ski-boot')){
    const runner=foot.children.find(m=>m.userData.runningEdge)
    runner.material=lacquer

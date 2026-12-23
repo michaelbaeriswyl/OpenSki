@@ -1,5 +1,34 @@
 import * as T from 'three';
 
+// Multiple marks can land before a draw. Keep any pending range until
+// Three uploads it, including writes across the end of the circular buffer.
+function changed(attr,first,end){
+  const size=attr.itemSize;
+  let lo=first*size,hi=end*size;
+  for(const range of attr.updateRanges){
+    lo=Math.min(lo,range.start);
+    hi=Math.max(hi,range.start+range.count);
+  }
+  attr.clearUpdateRanges();
+  attr.addUpdateRange(lo,hi-lo);
+  attr.needsUpdate=true;
+}
+
+// Old marks settle back to their original height as the rider moves on.
+// Compare at the buffer's precision to avoid sending unchanged vertices.
+function settle(pos,base,length,compression){
+  const p=pos.array;
+  let first=length,last=-1;
+  for(let i=0;i<length;i++){
+    const j=i*3;
+    const y=compression?Math.fround(base[i]-compression(p[j],p[j+2])):base[i];
+    if(y===p[j+1])continue;
+    p[j+1]=y;
+    first=Math.min(first,i);last=i;
+  }
+  if(last>=first)changed(pos,first,last+1);
+}
+
 // Each push leaves a small hollow with a feathered lip. Reuse the
 // track material so snow boundaries clip pole and ski marks alike.
 export function polePrints(scene,material,height){
@@ -43,15 +72,13 @@ export function polePrints(scene,material,height){
       vertex(base+1+2*sides+j,u,v,true,0);
     }
     next=(next+1)%capacity;count=Math.min(count+1,capacity);
-    tint.needsUpdate=true;
+    changed(tint,base,base+stride);
+    changed(pos,base,base+stride);
     geo.setDrawRange(0,count*sides*15);
     mesh.visible=true;
   }
   function update(compression){
-    for(let i=0;i<count*stride;i++){
-      pos.setY(i,y[i]-(compression?compression(pos.getX(i),pos.getZ(i)):0));
-    }
-    if(count)pos.needsUpdate=true;
+    settle(pos,y,count*stride,compression);
   }
   return {stamp,update,clear(){count=next=0;mesh.visible=false;geo.setDrawRange(0,0)}};
 }
@@ -92,17 +119,15 @@ export function poleScratches(scene,material,height){
         if(!side)tint.setXYZW(k,.09,.16,.25,.41+.18*loose);
         else tint.setXYZW(k,.94,.97,1,Math.abs(side)===1?.15+.13*loose:0);
       }
+      changed(tint,start,start+stride);
+      changed(pos,start,start+stride);
       next=(next+1)%capacity;count=Math.min(capacity,count+1);
     }
-    tint.needsUpdate=true;
     geo.setDrawRange(0,count*24);
     mesh.visible=true;
   }
   function update(compression){
-    for(let k=0;k<count*stride;k++){
-      pos.setY(k,base[k]-(compression?compression(pos.getX(k),pos.getZ(k)):0));
-    }
-    if(count)pos.needsUpdate=true;
+    settle(pos,base,count*stride,compression);
   }
   return {cut,update,clear(){count=next=0;mesh.visible=false;geo.setDrawRange(0,0)}};
 }

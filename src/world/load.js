@@ -1,3 +1,4 @@
+import {prepareRoofs} from '../rendering/roof-snow.js';
 import {setSpruce} from '../rendering/winter-spruce.js';
 import {setFabric} from '../rendering/scan-fit.mjs';
 import spruce from '../rendering/assets/spruce.gz';
@@ -38,7 +39,11 @@ async function readLayers(cache,progress,requests){
       read(h).then(data=>elevation(data,mountain.layers.height.side,false)),
       read(f).then(data=>elevation(data,mountain.layers.horizon.side,true)),
       decode(w),decode(c),
-      lighting?decode(structures).then(data=>JSON.parse(new TextDecoder().decode(data))):structures,
+      lighting?decode(structures).then(data=>{
+        const survey=JSON.parse(new TextDecoder().decode(data));
+        prepareRoofs(survey.roofs,requests.signal);
+        return survey;
+      }):structures,
       lighting?decode(lighting):null,
       decode(spruce),decode(fabric)
     ]);

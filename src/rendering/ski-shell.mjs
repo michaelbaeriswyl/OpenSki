@@ -1,6 +1,6 @@
 import {shellPoint,armPoint} from './scan-fit.mjs'
 import {shellRelief} from './shell-relief.mjs'
-import {BufferGeometry, Float32BufferAttribute, DynamicDrawUsage, MeshStandardMaterial, Sphere, Quaternion, Vector3, Vector4, MathUtils} from 'three'
+import {BufferGeometry, Float32BufferAttribute, DynamicDrawUsage, MeshStandardMaterial, Sphere, Matrix4, Quaternion, Vector3, Vector4, MathUtils} from 'three'
 import {clothMotion} from './cloth-motion.js'
 import {fitKit} from './rider-kit.mjs'
 
@@ -9,8 +9,6 @@ const {clamp,smoothstep}=MathUtils
 const N=28, tau=2*Math.PI
 // Tailor's pattern in metres. Height, half width, back depth and front ease.
 // Extra rows let compressed panels buckle without stretching the zipper.
-// Move the sockets and the ends of the yoke together.
-const shoulderEase=.011
 const bodyPattern=[
  [-.174,.112,.087,0],[-.158,.216,.159,.012],[-.143,.218,.16,.014],
  [-.12,.219,.162,.017],[-.095,.218,.164,.021],[-.069,.217,.165,.027],
@@ -68,7 +66,7 @@ function fabric(zips,forces,harness=false){
      ${harness?`
      // Flight webbing follows the same material coordinates as the zipper.
      float strap=.139+.049*smoothstep(.17,.43,.52-panel.y);
-     float web=(1.-smoothstep(.019,.019+aa,abs(u-strap)))*smoothstep(.082,.13,panel.y);
+     float web=(1.-smoothstep(.019,.019+aa,abs(u-strap)))*smoothstep(.072,.093,panel.y);
      float bridge=(1.-smoothstep(.009,.009+aa,abs(panel.y-.331)))*step(u,.15);
      float latch=(1.-smoothstep(.024,.024+aa,abs(panel.y-.331)))*(1.-smoothstep(.017,.017+aa,abs(u-.058)));
      float belt=front*(1.-step(.5,panel.w));
@@ -81,7 +79,7 @@ function fabric(zips,forces,harness=false){
 }
 
 // Cylindrical grid. Only the shoulders and hem constrain the free panels.
-function surface(mesh,rows,hood){
+function surface(mesh,rows,hood,shoulderEase=0){
  const g=new BufferGeometry(), grain=[],xyz=[],tri=[],coeff=[]
  for(let i=0;i<rows.length;i++){
   const [h,w,d,e]=rows[i]
@@ -123,9 +121,31 @@ function surface(mesh,rows,hood){
    grain.push(x,h,z,hood?1:0)
    const point=shellPoint(x,y,z,j/N,h,hood)
    if(!hood)point[0]+=c*shoulderEase*smoothstep(h,.20,.391)*(1-smoothstep(h,.446,.535))
+   // A shallow slope leads from the collar to the outside of the yoke.
+   if(hood){
+    point[0]*=.958
+    point[1]-=.012*smoothstep(h,.45,.566)
+   }else{
+    const u=abs(point[0])
+    point[1]-=smoothstep(h,.356,.503)*(.020*smoothstep(u,.04,.113)-.011*smoothstep(u,.12,.214))
+    point[0]*=1-.038*smoothstep(h,.326,.44)*smoothstep(u,.16,.235)
+   }
    xyz.push(...point)
    coeff.push({c,s,b,f,ease:hood?0:e*f*f,slack,loose,bias:bias*loose*.55,drag,
      base:.94*tension+.66*drag,response:.55*tension+pinch,twist:.84*drag,wave,pleat,zip:1-.56*f**10})
+  }
+ }
+ // Ease the same seam into the right flank without mirroring the
+ // front, shoulder, or the way the jacket twists during turns.
+ if(!hood)for(let i=0;i<rows.length;i++){
+  const h=rows[i][0],band=smoothstep(h,.115,.205)*(1-smoothstep(h,.28,.356))
+  if(!band)continue
+  for(let j=0;j<N/4;j++){
+   const k=N*i+j,l=N*i+N/2-j,mix=.8*band*smoothstep(coeff[k].c,.38,.9)
+   xyz[3*k]+=mix*(-xyz[3*l]-xyz[3*k])
+   xyz[3*k+1]+=mix*(xyz[3*l+1]-xyz[3*k+1])
+   xyz[3*k+2]+=mix*(xyz[3*l+2]-xyz[3*k+2])
+   for(const key of ['bias','base','response'])coeff[k][key]+=mix*(coeff[l][key]-coeff[k][key])
   }
  }
  g.setIndex(tri)
@@ -161,14 +181,16 @@ function normals({g,p}){
  light.needsUpdate=true;p.needsUpdate=true;g.attributes.normal.needsUpdate=true
 }
 
-function sleeve(arm,index,opt,forearm,forces){
+function sleeve(arm,index,opt,forearm,forces,body,leftPattern){
  const g=arm.geometry,cut=g.attributes.cut,tailor=forearm.userData.tailor
  const data=g.userData
  addShelter(g)
  data.flexFabric=true
- data.shoulderSlope=index?.46:-.46
- const side=index?1:-1, pattern=[],grain=[]
+ const side=index?1:-1, pattern=index?[]:leftPattern,grain=[]
+ data.shoulderSlope=side*.32
+ data.capHeight=.44
  const fore=new Vector3(),up=new Vector3()
+ const seam=new Vector3(),inverse=new Quaternion()
  for(let j=0;j<cut.count;j++){
   const x=cut.getX(j),z=cut.getZ(j),t=cut.getY(j)
   grain.push(x,t,z,side)
@@ -180,8 +202,32 @@ function sleeve(arm,index,opt,forearm,forces){
   const ridge=crease((t-1.61+.125*c-.04*b)*15)
   const inner=clamp(.55+.48*b,0,1)
   const width=armPoint(index,x*(.839-.166*(1-smoothstep(t,-.13,.255))),z*(.89+.05*(1-smoothstep(t,-.1,.19))),t)
-  pattern.push({base:.64*anchor*(.005*sin(3*a+7*t)+.011*ridge+elbow*.004*fold),
-    bent:anchor*elbow*.008*inner*fold,load:anchor*.003*side*c,x:width*x*(.839-.166*(1-smoothstep(t,-.13,.255))),z:width*z*(.89+.05*(1-smoothstep(t,-.1,.19))),c,b,t})
+  // Let the inside of the cap overlap the yoke.
+  const inset=.016*(1-smoothstep(t,-.12,.34))*(1-smoothstep(side*c,0,.85))
+  // Round the outer cap into the sleeve and keep spare cloth on the
+  // underside, fading to the fitted sleeve before the elbow.
+  const trim=.014*smoothstep(side*c,-.55,.92)*(1-smoothstep(t,.01,.70))
+  const gusset=smoothstep(t,-.13,.31)*(1-smoothstep(t,.34,.79))
+  pattern.push({gusset,base:.64*anchor*(.005*sin(3*a+7*t)+.011*ridge+elbow*.004*fold),
+    bent:anchor*elbow*.008*inner*fold,load:anchor*.003*side*c,
+    x:width*x*(.839-.166*(1-smoothstep(t,-.13,.255)))-side*(inset+trim),
+    z:width*z*(.89+.05*(1-smoothstep(t,-.1,.19))),c,b,t})
+ }
+ // The two scans carry different amounts of slack under the arm.
+ // Match the inner panel at rest, leaving the cap, elbow and the
+ // pose-dependent pull towards the side seam independent.
+ if(index){
+  const rings=16
+  for(let j=0;j<pattern.length;j++){
+   const q=pattern[j]
+   const mix=.94*smoothstep(q.t,.12,.42)*(1-smoothstep(q.t,.78,1.06))*(1-smoothstep(q.c,-.69,.4))
+   if(!mix)continue
+   const k=j%rings,other=leftPattern[j-k+(rings*1.5-k)%rings]
+   q.x+=mix*(-other.x-q.x)
+   q.z+=mix*(other.z-q.z)
+   q.base+=mix*(other.base-q.base)
+   q.bent+=mix*(other.bent-q.bent)
+  }
  }
  g.setAttribute('grain',new Float32BufferAttribute(grain,4))
  // The original arm solver pins the glove, sweeps the elbow and computes
@@ -195,12 +241,21 @@ function sleeve(arm,index,opt,forearm,forces){
   fore.subVectors(wrist,elbow).normalize()
   up.subVectors(elbow,arm.position).normalize()
   const bend=clamp(1-up.dot(fore),0,1.45)
+  // Express the jacket side seam in sleeve space. As the arm lifts the
+  // inside of the sleeve follows the rib cage instead of peeling away.
+  {
+   seam.set(side*.174,.175,0).applyQuaternion(body.quaternion).add(body.position)
+    .sub(arm.position).applyQuaternion(inverse.copy(arm.quaternion).invert())
+   seam.y=0
+   seam.clampLength(0,.16).multiplyScalar(.21)
+  }
   const pressure=opt.clothFolds??1
   forces.setComponent(index,bend)
   for(let j=0;j<pattern.length;j++){
    const q=pattern[j]
    const fold=pressure*(q.base+bend*q.bent+load*q.load)
-   cut.setXYZ(j,q.x+q.c*fold,q.t,q.z+q.b*fold)
+   const extra=q.gusset ? q.gusset*max(0,q.c*seam.x+q.b*seam.z) : 0
+   cut.setXYZ(j,q.x+q.c*(fold+extra),q.t,q.z+q.b*(fold+extra))
   }
   tailor(elbow,wrist)
   const a=g.attributes.position.array,n=g.attributes.normal.array,light=g.attributes.shelter
@@ -210,6 +265,73 @@ function sleeve(arm,index,opt,forearm,forces){
    light.array[k/3]=1-clamp(38*(d-.0009),0,.75)
   }
   light.needsUpdate=true
+ }
+}
+
+// Both panels follow the same rounded shoulder in torso space. Fade back
+// to the actual cloth normals and contact shadow below the armhole.
+function shoulderJoin(body,torso,upper,board){
+ const rotation=new Quaternion(),offset=new Vector3(),basis=new Matrix4()
+ const yokeStart=bodyPattern.findIndex(row=>row[0]>=.24)*N
+ // The cut runs along each sleeve and never stretches in pattern space.
+ const capWeights=upper.map(({geometry})=>{
+  const {cut}=geometry.attributes
+  const weights=[]
+  for(let i=0;i<cut.count&&cut.getY(i)<.48;i++)weights.push(1-smoothstep(cut.getY(i),.12,.48))
+  return weights
+ })
+ function blend(g,first,weights,scale){
+  const a=g.attributes.position.array,n=g.attributes.normal.array,light=g.attributes.shelter.array
+  const end=weights?weights.length:light.length,m=basis.elements
+  for(let i=first;i<end;i++){
+   const k=3*i
+   let x=a[k],y=a[k+1],z=a[k+2]
+   if(weights){
+    const u=x*scale.x,v=y*scale.y,w=z*scale.z
+    x=m[0]*u+m[4]*v+m[8]*w+offset.x
+    y=m[1]*u+m[5]*v+m[9]*w+offset.y
+    z=m[2]*u+m[6]*v+m[10]*w+offset.z
+   }
+   const ax=abs(x)
+   if(board&&weights&&y>.35){
+    // The boarder's arms rotate independently of the yoke. Ease the cap
+    // down in torso space, fading before the sleeve leaves the shoulder.
+    const line=.417-.43*(ax-.21)
+    const h=clamp(y-line+.025,0,.05)
+    const drop=(h*h*10+max(0,y-line-.025))*.86*weights[i]*(1-smoothstep(ax,.285,.39))
+    a[k]-=drop*m[1]/scale.x
+    a[k+1]-=drop*m[5]/scale.y
+    a[k+2]-=drop*m[9]/scale.z
+    y-=drop
+   }
+   if(y<.24||ax<.125||ax>.304)continue
+   const w=smoothstep(y,.24,.355)*smoothstep(ax,.125,.186)*(1-smoothstep(ax,.231,.304))*(weights?weights[i]:1)
+   const rise=max(0,y-.34+.34*(ax-.20))
+   const out=Math.sign(x)*(.27*abs(z)+.38*rise+max(0,ax-.226))
+   let u=out,v=rise,t=z,base=1-.94*w
+   if(weights){
+    // Transpose the same rotation to express the rounded cap in sleeve space.
+    u=(m[0]*out+m[1]*rise+m[2]*z)*scale.x
+    v=(m[4]*out+m[5]*rise+m[6]*z)*scale.y
+    t=(m[8]*out+m[9]*rise+m[10]*z)*scale.z
+    base/=Math.sqrt((n[k]/scale.x)**2+(n[k+1]/scale.y)**2+(n[k+2]/scale.z)**2)||1
+   }
+   const cap=.94*w/(Math.sqrt(out*out+rise*rise+z*z)||1)
+   const nx=n[k]*base+u*cap,ny=n[k+1]*base+v*cap,nz=n[k+2]*base+t*cap
+   const inv=1/(Math.sqrt(nx*nx+ny*ny+nz*nz)||1)
+   n[k]=nx*inv;n[k+1]=ny*inv;n[k+2]=nz*inv
+   light[i]+=(1-light[i])*.86*w
+  }
+ }
+ return inv=>{
+  blend(torso.g,yokeStart)
+  for(let i=0;i<upper.length;i++){
+   const arm=upper[i]
+   rotation.multiplyQuaternions(inv,arm.quaternion)
+   basis.makeRotationFromQuaternion(rotation)
+   offset.subVectors(arm.position,body.position).applyQuaternion(inv)
+   blend(arm.geometry,0,capWeights[i],arm.scale)
+  }
  }
 }
 
@@ -235,27 +357,31 @@ export function skiShell(mount,body,coat,opt,board=false){
  const collar=body.children.find(m=>m.material?.name==='jacket'&&m.geometry.attributes.position.getY(0)>.4)
  fitKit(mount)
  // Keep the chin seated inside the collar as the helmet grows.
+ const harness=body.parent.name==='pilot'||!!mount.getObjectByName('Speed harness')
+ // Move the sockets and the ends of the yoke together.
+ const shoulderEase=.035
  body.userData.shoulderEase=shoulderEase
  const head=mount.getObjectByName('helmet')
  head.scale.multiply(new Vector3(1.025,1.046,1.076)).multiplyScalar(1.03)
- head.position.set(0,.646,-.042)
- const torso=surface(coat,bodyPattern,false),hood=surface(collar,hoodPattern,true)
+ head.position.set(0,.624,-.055)
+ const torso=surface(coat,bodyPattern,false,shoulderEase),hood=surface(collar,hoodPattern,true)
  // Precompute the pattern without baking any lighting. Above the
  // shoulders the body is pinned, so only the hood must be updated.
  const freeEnd=torso.coeff.findLastIndex(q=>q.loose>0)+1
  const hoodFold=hood.coeff.map((q,i)=>.004*q.wave+.004*q.pleat+.003*q.drag+
     .005*sin(i%N*tau/N*7+Math.floor(i/N)*1.21))
  const strain=new Vector4(),flex=new Vector4()
- const harness=body.parent.name==='pilot'||!!mount.getObjectByName('Speed harness')
  const base=fabric(true,strain,harness),arms=fabric(false,flex)
  coat.material=base;collar.material=base
  const forearms=mount.getObjectsByProperty('name','forearm')
  const upper=mount.getObjectsByProperty('name','upper')
  const contacts=upper.map((arm,i)=>shelterBySleeve(arm,forearms[i]))
+ const join=shoulderJoin(body,torso,upper,board)
  const inv=new Quaternion()
+ const leftPattern=[]
  const sleeves=upper.map((arm,i)=>{
   arm.material=arms
-  return sleeve(arm,i,opt,forearms[i],flex)
+  return sleeve(arm,i,opt,forearms[i],flex,body,leftPattern)
  })
  for(const child of body.children)if(child.material?.name==='trim')child.visible=false
  const flow=clothMotion(board),state={},rest=torso.shape
@@ -291,6 +417,18 @@ export function skiShell(mount,body,coat,opt,board=false){
    a[k+1]=y+q.loose*(.007*flutter+.008*compression-.007*q.c*turn)*free
    a[k+2]=z+q.s*radial+q.loose*air*free
   }
+  // Cinch only the flight jacket where it meets the waist belt. The hem
+  // and chest still move independently as the pilot leans or crouches.
+  if(harness)for(let i=0;i<freeEnd*3;i+=3){
+   const h=abs(a[i+1]-.095)
+   if(h>=.095)continue
+   const x=a[i],z=a[i+2]+.011
+   const r2=(x/.214)**2+(z/.181)**2
+   if(r2<=1)continue
+   const pinch=(1-smoothstep(h,.044,.095))*(1-1/Math.sqrt(r2))
+   a[i]-=pinch*x
+   a[i+2]-=pinch*z
+  }
   normals(torso)
   const hp=hood.p.array
   for(let j=0;j<hood.coeff.length;j++){
@@ -304,6 +442,7 @@ export function skiShell(mount,body,coat,opt,board=false){
   const light=torso.g.attributes.shelter.array
   inv.copy(body.quaternion).invert()
   for(const shelter of contacts)shelter(inv,body.position,a,light)
+  join(inv)
   // Track the lower lip of the hood along the same radial seam.
   for(let i=18*N*3;i<a.length;i+=3){
    const h=N*3+i%(N*3)

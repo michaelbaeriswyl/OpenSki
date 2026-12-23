@@ -97,7 +97,14 @@ function batchTrim(parent){
 
 export function technicalGear(mount){
   batchTrim(mount.getObjectByName('helmet'));
-  batchTrim(mount.getObjectByName('touring-pack'));
+  const pack=mount.getObjectByName('touring-pack');
+  batchTrim(pack);
+  // Only the fabric panels use this coating. Keep metal trim separate.
+  for(const part of pack?.children??[]){
+    if(!part.material?.vertexColors)continue;
+    part.material.roughness=.48;
+    part.material.defines.COATED_FABRIC=1;
+  }
   const seen=new Set();
   const arms=mount.getObjectsByProperty('name','upper');
   const shellFabric=arms[0].material.clone();
@@ -140,18 +147,5 @@ export function technicalGear(mount){
         '#include <color_fragment>\n'+(coat?textile+panel:jacket?sleeve:textile));
     };
   });
-  // One mesh per foot. Buckles follow the binding through flex and yaw.
-  const metal=new T.MeshStandardMaterial({color:0x87919f,roughness:.43,metalness:.44});
-  for(const name of ['ski-boot','binding','shoe']){
-    const boots=mount.getObjectsByProperty('name',name);
-    if(!boots.length)continue;
-    const pieces=[];
-    for(let j=0;j<2;j++){
-      const y=name==='shoe'?.058:name==='binding'?.165:.149;
-      pieces.push(new T.BoxGeometry(.112,.008,.013).translate(0,y+.008*j,-.116+.057*j));
-      pieces.push(new T.BoxGeometry(.025,.019,.022).translate(.047,y+.008*j,-.116+.057*j));
-    }
-    const geometry=mergeGeometries(pieces);
-    for(const boot of boots)boot.add(new T.Mesh(geometry,metal));
-  }
+  // The fitted ski, board and flight boots include their own hardware.
 }

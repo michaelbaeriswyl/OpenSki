@@ -1,3 +1,4 @@
+import {powderFactor} from './powder-depth.mjs';
 import {snowBankMask} from './ridge-detail.js';
 import {roadUV} from '../world/roads.js';
 import {feather,pisteGrid} from '../world/pistes.js';
@@ -70,7 +71,7 @@ export function powderDepth(land,s,packed){
   if(packed>=.5||s.air||s.fall||s.sport==='flight'||s.v<=0||!holdsSnow(land,s.x,s.z))return 0;
   const glide=Math.min(1,s.v/6);
   const pressure=Math.min(1,.48*Math.abs(s.edge)+.4*s.brake+.8*s.landing);
-  return loosePowder(packed)*glide*glide*(3-2*glide)*(.024+.010*pressure);
+  return loosePowder(packed)*glide*glide*(3-2*glide)*(.024+.010*pressure)*powderFactor(s.x,s.z);
 }
 
 // Clip individual fragments too. A wide braking swath can overlap a

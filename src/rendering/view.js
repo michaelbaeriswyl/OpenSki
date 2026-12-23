@@ -1,3 +1,4 @@
+import {snowShadows} from './snow-shadows.js';
 import {bushes} from './bushes.js';
 import {settings,uniforms} from './look.js';
 import {frameRider} from './framing.js';
@@ -20,6 +21,7 @@ import {sprayLight} from './spray-light.js';
 import {equipmentPose,jumpPose} from "../athletes/equipment.js";
 import {daylight,defaultHour,defaultDate} from './daylight.js';
 import {forestLight,distantHorizon,markOpen} from './tree-shade.js';
+import {glassRider} from './glass.js';
 import {paintJacket} from '../athletes/outfit.js';
 import {optics} from './flare.js';
 import {sun,horizon,shadowRig,bodyShadowGLSL} from './sun.js';
@@ -53,7 +55,7 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
   transfer.magFilter=transfer.minFilter=T.LinearFilter;
   transfer.needsUpdate=true;
   const skyShelter={value:0},bankLight={value:new T.Vector3()};
-  const sky={...values,skyLoss:{value:transfer},sun:{value:firstSun.clone().normalize()},noon:{value:0}};
+  const sky={...values,glassRider:glassRider(rig),skyLoss:{value:transfer},sun:{value:firstSun.clone().normalize()},noon:{value:0}};
   let hour,date,dir=firstSun;
   const structures=structureShadows(renderer,scene);
   Object.assign(rig.uniforms,structures.uniforms);
@@ -96,6 +98,7 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
   let sampleHour;
   const spray=trail(scene,land.height,random,snowSamples,tiles.deform,snowContact(land,tiles.surface));
   const roots=baseSnow(scene,land,tiles.surface);
+  const snowCast=snowShadows(scene,tiles.surface,camera.position);
   const tracks=scene.children.filter(o=>o.name==='Cut track');
   lightTracks(tracks,values.edTrackLight,sky);
   const actors=new Map();
@@ -119,6 +122,7 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
     const actor=actors.get(sport);
     mount=actor.mount;animate=actor.animate;
     rig.select(actor.parts,sport==='flight'||sport==='speed');
+    sky.glassRider.select();
     scene.add(mount);
   }
   function shadeActor(mount){
@@ -216,7 +220,17 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
             #ifdef STANDARD
               gloss=1.-.8*smoothstep(.53,.89,roughnessFactor);
             #endif
-            #ifdef SKI_HARDWARE
+            #ifdef COATED_FABRIC
+              // A softer horizon than lacquer. Keep the sun highlight
+              // inside the same terrain, harness and wing shadows.
+              float skyView=smoothstep(-.29,.34,dot(mirror,snowLight.xyz));
+              vec3 field=mix(ground*(.014+.036*openSnow),vec3(.015,.026,.044)*(.5+skyBand),skyView);
+              float edge=edgeWeight*edgeWeight;
+              float key=max(0.,dot(mirror,sun));
+              key*=key;key*=key;key*=key;
+              sheen=field*(.24+1.18*edge)*(1.-.52*skyShelter);
+              sheen+=vec3(1.,.84,.68)*wrap*(.047*lobe*lobe+.12*key*key+.049*edge);
+            #elif defined(SKI_HARDWARE)
               // A broad sky band and the local snow colour meet at the
               // reflected horizon. Only the real sun supplies a sharp glint.
               float skyView=smoothstep(-.13,.19,dot(mirror,snowLight.xyz));
@@ -304,11 +318,11 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
     mount.scale.setScalar(visualScale);
     let halfTrack,poleTips;
     if(current==='ski'||current==='speed'){
-      const stance=stanceFor(pose,dt,s.v<2.8);
+      const stance=stanceFor(pose,dt,s.v<2.8,packed,s);
       halfTrack=stance.halfTrack*visualScale;
       if(current==='speed')animate({...pose,stance},dt);
       else poleTips=animate(origin,0,stance.pitch,stance.roll,{...pose,stance});
-    }else animate(pose,dt);
+    }else animate(pose,dt,s,packed);
     actor.fit?.(s,dt);
     if(preview){camera.zoom=1;summitCamera(camera,s,preview)}
     else if(current==='speed')speedFollow(s,dt);
@@ -354,11 +368,13 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
 
     const powder=preview?0:powderDepth(land,s,packed);
     rig.update(mount);
+    sky.glassRider.update();
     const seconds=scenery(state,dt);
     const frustum=tiles(x,z,camera,seconds);
     const shrubBases=shrubs&&shrubs(camera.position,frustum);
     const changed=trees(x,z,frustum,camera.position,state,seconds,mount);
-    structures.update(x,y,z,sky.sun.value,changed,current==='flight'||current==='speed'?pose.air:0);
+    roots(camera.position.x,camera.position.z,opt.trunkSnow,opt.liftSnow,opt.liftSnow,shrubBases,opt.shrubDensity);
+    structures.update(x,y,z,sky.sun.value,changed,current==='flight'||current==='speed'?pose.air:0,snowCast);
     flare(camera,canvas.height,dir,opt);
     snowSamples.groundSample.value.y=s.sport==='flight'||(s.sport==='speed'&&(!s.launched||s.air))?0:1-T.MathUtils.smoothstep(pose.air,0,2);
     // A new run has no old spray. A time change while riding relights
@@ -367,7 +383,6 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
     else if(hour!==sampleHour)snowSamples.refresh();
     sampleHour=hour;
     spray({...s,visualScale,edgeSpray:opt.edgeSpray,skiWidth:opt.skiWidth,skiSink:depth&&packed<.5&&actor.bases.length===2?depth:0,packed,powder,halfTrack,poleTips,bases:actor.bases,v:s.fall?s.fall.speed*s.landing:s.v,d:-z,yaw:-heading,brake:s.brake+.85*s.skid});
-    roots(camera.position.x,camera.position.z,opt.trunkSnow,opt.liftSnow,opt.liftSnow,shrubBases,opt.shrubDensity);
     renderer.render(scene,camera);
     grade();
   };

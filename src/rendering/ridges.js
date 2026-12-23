@@ -8,9 +8,15 @@ const N=1201,origin=-27000;
 // Match the playable tiles' 1 m offset only on the shared 18 km square.
 function coord(k,l){return origin+k*50+Number(Math.max(Math.abs(k-600),Math.abs(l-600))===180)}
 
-export function ridgeSplits(height){
+export function ridgeSplits(height,samples){
   const split=new Uint8Array(N*N),elev=new Float32Array(N*N);
-  for(let j=0;j<N;j++)for(let i=0;i<N;i++)elev[j*N+i]=height(coord(i,j),coord(j,i));
+  // Nearly every vertex is already on the source grid. Only interpolate
+  // the offset seam and the clamped south and east survey boundaries.
+  if(samples)elev.set(samples);
+  for(let j=0;j<N;j++)for(let i=0;i<N;i++){
+    if(samples&&i<N-1&&j<N-1&&Math.max(Math.abs(i-600),Math.abs(j-600))!==180)continue;
+    elev[j*N+i]=height(coord(i,j),coord(j,i));
+  }
   // Resolve broad shoulders first. Spend the remaining detail on high
   // ridges where small errors can change the skyline.
   function tolerance(r,k,s){

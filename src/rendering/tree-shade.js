@@ -62,9 +62,28 @@ float firMask(vec3 p){
 uniform highp sampler2D stems;
 uniform float firSpread;
 uniform sampler2D distant,firProfile;
+float rootContact(vec2 delta,float radius){
+  // Compact ambient shade beside the root flare. Keep it fixed
+  // in world space, with a soft, asymmetric edge on the snow.
+  if(dot(delta,delta)<1.44){
+    float d=length(delta);
+    float root=radius;
+    float core=1.-smoothstep(root*.8,root+.17,d);
+    vec2 offset=delta+vec2(.06,-.025);
+    float rim=length(vec2(offset.x+.25*offset.y,1.24*offset.y));
+    return max(core,.26*(1.-smoothstep(root,root+.50,rim)));
+  }
+  return 0.;
+}
 vec2 firShade(vec3 point,float range,bool rootsOnly){
   ivec2 tile=ivec2(floor(point.xz/12.));
-  if(all(greaterThanEqual(tile,ivec2(0)))&&all(lessThan(tile,ivec2(500)))&&texelFetch(stems,tile,0).w<0.)return vec2(0.);
+  if(all(greaterThanEqual(tile,ivec2(0)))&&all(lessThan(tile,ivec2(500)))){
+    vec4 cell=texelFetch(stems,tile,0);
+    if(cell.w<0.)return vec2(0.);
+    // Both survey and infill keep stems at least 2 m inside their
+    // 12 m cell. Contact ends at 1.2 m, so it cannot cross a border.
+    if(rootsOnly)return vec2(0.,cell.w<1.?0.:rootContact(point.xz-cell.xz,${rootRadius}*cell.w));
+  }else if(rootsOnly)return vec2(0.);
   vec2 axis=-normalize(sun.xz),crossAxis=vec2(-axis.y,axis.x);
   float fall=sun.y/length(sun.xz);
   float cover=0.,contact=0.;
@@ -75,10 +94,7 @@ vec2 firShade(vec3 point,float range,bool rootsOnly){
   vec2 ray=alongZ?axis.yx:axis;
   int stepDir=ray.x>0.?1:-1;
   int col=int(floor((p.x+4.*float(stepDir))/12.));
-  // When the branch map supplies the shadow we only need trunk
-  // contact within 1.2 m. With 12 m cells and a 4 m lead this can
-  // only happen in the first two columns of the original search.
-  for(int i=0;i<(rootsOnly?2:7);i++){
+  for(int i=0;i<7;i++){
     int x=col-i*stepDir;
     float distanceX=p.x-(float(x)*12.+6.);
     int row=int(floor((p.y-distanceX*ray.y/ray.x)/12.));
@@ -94,17 +110,7 @@ vec2 firShade(vec3 point,float range,bool rootsOnly){
       float crownWidth=${.47*crownScale}*t.w*firSpread;
       if(abs(side)>max(1.2,.5*crownWidth))continue;
       float radius=${rootRadius}*t.w;
-      // Compact ambient shade beside the root flare. Keep it fixed
-      // in world space, with a soft, asymmetric edge on the snow.
-      if(dot(delta,delta)<1.44){
-        float d=length(delta);
-        float root=radius;
-        float core=1.-smoothstep(root*.8,root+.17,d);
-        vec2 offset=delta+vec2(.06,-.025);
-        float rim=length(vec2(offset.x+.25*offset.y,1.24*offset.y));
-        contact=max(contact,max(core,.26*(1.-smoothstep(root,root+.50,rim))));
-      }
-      if(rootsOnly)continue;
+      contact=max(contact,rootContact(delta,radius));
       // Match the wider canopy, leaving trunk clearance and root tint alone.
       if(travel<0.||travel>65.||abs(side)>.5*crownWidth)continue;
       float h=point.y-t.y+travel*fall;

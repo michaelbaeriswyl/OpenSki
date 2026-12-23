@@ -11,6 +11,7 @@ export function portrait(land,sport,jacket,hour){
   const s=sport==='flight'?startFlight(land,summit):sport==='speed'?startSpeed(land,summit):start(land,summit);
   // Preview the open wing. Starting a run still lays it on the snow.
   if(sport==='speed')s.inflation=1;
+  if(sport==='ski')s.summitPreview=true;
   return Object.assign(s,{sport,jacket,hour});
 }
 

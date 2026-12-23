@@ -103,6 +103,10 @@ export function validateLifts(data){
 }
 function features(data){
   validateLifts(data);
+  if(data.woodland50!==undefined){
+    const mask=data.woodland50;
+    check(typeof mask==='string'&&mask.length===60000&&!/[^A-Za-z0-9+/]/.test(mask),'woodland50 must encode 600 × 600 bits');
+  }
   const buildings=list(data.buildings,'buildings'),roofs=list(data.roofs,'roofs');
   check(buildings.length===roofs.length,'roof count must match building count');
   for(const [i,b] of buildings.entries()){

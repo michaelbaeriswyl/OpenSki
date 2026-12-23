@@ -38,7 +38,7 @@ export function fitPants(mount,seat,board){
   legs.forEach(({geometry,material,scale},index)=>{
    // On the board the cloth faces across the deck. Preserve the
    // original boot clearance and calf outline in that frame.
-   scale.x=upper?cut[6]:board?cut[4]:cut[3]
+   scale.x=upper?(board?1.055:cut[6]):board?cut[4]:cut[3]
    scale.z=upper?cut[7]:board?cut[3]:cut[4]
    material.color.setHex(black)
    const {position:p,color}=geometry.attributes

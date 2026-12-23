@@ -18,6 +18,7 @@ Find both texts in `licenses/`, beside the hosted game and inside the standalone
 | Ground and estimated shoreline | swissALTI3D |
 | Western bay correction | swissTLM3D Gewässernetz |
 | Distant ridges | DHM25 |
+| Distant forest boundaries | swissTLMRegio 2026, land cover (Wald) |
 | Estimated tree cover | swissSURFACE3D Raster |
 | Building outlines and roofs | swissBUILDINGS3D |
 | Lift lines | Winter railway dataset |

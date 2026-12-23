@@ -107,6 +107,8 @@ try{
   for(const [key,bytes,reason] of [
     ['roads',encode({roads:[],origin:[pack.origin[0]+1,pack.origin[1]]}),/origin differs/],
     ['features',encode({...vectors.features,origin:null}),/origin/],
+    ['features',encode({...vectors.features,woodland50:'AA=='}),/woodland50/],
+    ['features',encode({...vectors.features,woodland50:'!'.repeat(60000)}),/woodland50/],
     ['height',gzipSync(overflow),/delta overflow/],
     ['height',gzipSync(Buffer.alloc(1)),/decoded byte count/],
     ['water',Buffer.concat([gzipSync(Buffer.alloc(4e6)),gzipSync(Buffer.alloc(5e6))]),/gzip member/],

@@ -32,10 +32,9 @@ export function contours(faces){
 
 // Pack one small elevation-detail tile per building in a shared R8 map.
 // Contours continue across triangulation seams without changing the survey.
-function atlas(geometry,roofs,walls){
+const preparing=new WeakMap();
+function roofTiles(roofs){
   const n=2048,data=new Uint8Array(n*n).fill(128);
-  const uv=[],vents=[],pos=[],norm=[],index=[],clear=[],offset=[];
-  const ground=geometry.getAttribute('clearance');
   const tiles=roofs.map(({faces},i)=>{
     const pts=faces.flat(),xs=pts.map(p=>p[0]),zs=pts.map(p=>p[1]);
     const x=Math.min(...xs),z=Math.min(...zs);
@@ -55,88 +54,10 @@ function atlas(geometry,roofs,walls){
     return true;
   }
   while(!pack())scale*=.9;
-  for(const {u,v,i} of tiles){
-    const {faces}=roofs[i],vent=walls[i].chimney??[-100,-100];
-    const folds=contours(faces),wall=walls[i],start=wall.first;
-    wall.first=index.length;
-    let cursor=start;
-    const lift=wall.station?0:.30;
-    const gaps=new Map();
-    function vertex(x,z,y,nx,ny,nz,gap,dx=0,dy=lift,dz=0){
-      uv.push((x*scale+u)/n,(z*scale+v)/n);
-      // Stations have no chimney. Store local coordinates under
-      // the service platform, well outside the surveyed X range.
-      if(wall.site){
-        const {x:X,z:Z,angle,upper}=wall.site,dx=x-X,dz=z-Z;
-        vents.push(-1000+dx*Math.cos(angle)-dz*Math.sin(angle),
-          (dx*Math.sin(angle)+dz*Math.cos(angle))/(upper?5.5:7.5));
-      }else vents.push(vent[0],vent[1]);
-      pos.push(x-dx,y-dy,z-dz);
-      offset.push(Math.round(dx*16000),Math.round(dy*16000),Math.round(dz*16000));
-      norm.push(Math.round(nx*127),Math.round(ny*127),Math.round(nz*127));
-      if(ground)clear.push(gap);
-      return pos.length/3-1;
-    }
-    // Lift only the visible cap. Keep every join between survey facets.
-    for(const face of faces)for(const p of face){
-      const [x,z,y]=p,gap=ground?.getX(cursor)??0;
-      const {normal}=geometry.attributes,sign=normal.getY(cursor)<0?-1:1;
-      gaps.set(String(p),gap);
-      index.push(vertex(x,z,y+lift,sign*normal.getX(cursor),sign*normal.getY(cursor),sign*normal.getZ(cursor),gap+lift));
-      cursor++;
-    }
-    wall.core=index.length;
-    if(!wall.station){
-      // Join the two offset contours at each corner. Limit the length
-      // of a mitre on the very acute ends of stepped wings.
-      const joins=new Map();
-      for(const f of folds)if(f.kind==='eave'){
-        const [a,b]=f.ends,dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
-        if(len<.01)continue;
-        const side=(f.opposite.x-a[0])*dz-(f.opposite.z-a[1])*dx>0?-1:1;
-        const dir=new T.Vector2(side*dz/len,-side*dx/len);
-        f.dir=dir;f.length=len;
-        for(const p of f.ends){
-          const k=String(p),sum=joins.get(k)??new T.Vector2();
-          joins.set(k,sum.add(dir));
-        }
-      }
-      for(const {ends:[a,b],dir,length,plane} of folds)if(dir){
-        const ends=[a,b].map(p=>{
-          const m=joins.get(String(p)).clone().normalize();
-          return m.multiplyScalar(1/Math.max(.68,m.dot(dir)));
-        });
-        const count=Math.min(12,Math.max(1,Math.ceil(length/2.6)));
-        const g0=gaps.get(String(a)),g1=gaps.get(String(b));
-        // The inner seam uses exactly the same two endpoints as the
-        // original triangle. Subdivide only the outer, wind-loaded edge.
-        const first=pos.length/3;
-        for(const p of [a,b]){
-          const {x,y,z}=plane.normal;
-          vertex(p[0],p[1],p[2]+.30,x,y,z,gaps.get(String(p))+.30);
-        }
-        // Keep the underside closed after the timber fades at distance.
-        for(const p of [a,b])vertex(p[0],p[1],p[2]-.075,0,-1,0,gaps.get(String(p))-.075,0,-.075);
-        for(let j=0;j<=count;j++){
-          const t=j/count,s=1-t,x=s*a[0]+t*b[0],z=s*a[1]+t*b[1],y=s*a[2]+t*b[2];
-          const off=ends[0].clone().lerp(ends[1],t);
-          const load=.065*Math.sin(x*1.23+z*.74)+.046*Math.sin(z*1.74-x*.67);
-          const row=pos.length/3;
-          function rim(w,h,tilt){
-            vertex(x+off.x*w,z+off.y*w,y+h,dir.x*Math.sin(tilt),Math.cos(tilt),dir.y*Math.sin(tilt),s*g0+t*g1+h,off.x*w,h,off.y*w);
-          }
-          rim(.45,.31+load,.18);
-          rim(.68+load*.45,.21+load, .78);
-          rim(.73+load*.42,-.035+load*.24,1.51);
-          if(j){
-            index.push(first,row-3,row,first+2,row+2,row-1);
-            for(let k=row;k<row+2;k++)index.push(k-3,k-2,k,k,k-2,k+1);
-          }
-        }
-        index.push(first,pos.length/3-3,first+1,first+2,first+3,pos.length/3-1);
-      }
-    }
-    wall.last=index.length;
+  let cursor=0;
+  function paint(){
+    const tile=tiles[cursor++],{u,v,i}=tile;
+    const folds=tile.folds=contours(roofs[i].faces);
     for(const {ends:[[x,z],[a,b]],kind} of folds){
       const X=x*scale+u,Z=z*scale+v,dx=(a-x)*scale,dz=(b-z)*scale;
       const l=dx*dx+dz*dz;
@@ -157,13 +78,143 @@ function atlas(geometry,roofs,walls){
       }
     }
   }
-  geometry.setIndex(new T.BufferAttribute(new Uint32Array(index),1));
-  geometry.setAttribute('position',new T.Float32BufferAttribute(pos,3));
-  geometry.setAttribute('normal',new T.Int8BufferAttribute(norm,3,true));
-  geometry.setAttribute('snowOffset',new T.Int16BufferAttribute(offset,3));
-  if(ground)geometry.setAttribute('clearance',new T.Float32BufferAttribute(clear,1));
-  geometry.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
-  geometry.setAttribute('vent',new T.Float32BufferAttribute(vents,2));
+  return {n,data,scale,tiles,paint,get done(){return cursor===tiles.length}};
+}
+
+// Roof contours only need the survey. Use short slices while the larger
+// terrain layers download. A retry has its own survey and abort signal.
+export function prepareRoofs(roofs,signal){
+  if(!roofs.length||signal.aborted)return;
+  const work=roofTiles(roofs);
+  preparing.set(roofs,work);
+  function slice(){
+    if(signal.aborted||!preparing.has(roofs))return;
+    const until=performance.now()+5;
+    do work.paint();while(!work.done&&performance.now()<until);
+    if(!work.done)setTimeout(slice,0);
+  }
+  slice();
+}
+
+function atlas(geometry,roofs,walls){
+  const work=preparing.get(roofs)??roofTiles(roofs);
+  preparing.delete(roofs);
+  while(!work.done)work.paint();
+  const {n,data,scale,tiles}=work;
+  // Allocate the finished geometry once. Each eave has four inner
+  // corners, three vertices per outer sample and six faces per span.
+  let vertices=0,indices=0;
+  for(const {i,folds} of tiles){
+    vertices+=roofs[i].faces.length*3;
+    indices+=roofs[i].faces.length*3;
+    if(walls[i].station)continue;
+    for(const f of folds)if(f.kind==='eave'){
+      const [a,b]=f.ends,length=Math.hypot(b[0]-a[0],b[1]-a[1]);
+      if(length<.01)continue;
+      f.length=length;
+      f.spans=Math.min(12,Math.ceil(length/2.6));
+      vertices+=4+3*(1+f.spans);
+      indices+=6+18*f.spans;
+    }
+  }
+  const ground=geometry.getAttribute('clearance');
+  const clear=ground&&new Float32Array(vertices);
+  const uv=new Float32Array(vertices*2),vents=new Float32Array(vertices*2);
+  const pos=new Float32Array(vertices*3),norm=new Int8Array(vertices*3);
+  const offset=new Int16Array(vertices*3),index=new Uint32Array(indices);
+  let written=0,at=0;
+  function triangle(a,b,c){
+    index[at++]=a;index[at++]=b;index[at++]=c;
+  }
+  for(const {u,v,i,folds} of tiles){
+    const {faces}=roofs[i],vent=walls[i].chimney??[-100,-100];
+    const wall=walls[i],start=wall.first;
+    wall.first=at;
+    let cursor=start;
+    const lift=wall.station?0:.30;
+    const gaps=new Map();
+    function vertex(x,z,y,nx,ny,nz,gap,dx=0,dy=lift,dz=0){
+      const a=written*2,b=written*3;
+      uv[a]=(x*scale+u)/n;uv[a+1]=(z*scale+v)/n;
+      // Stations have no chimney. Store local coordinates under
+      // the service platform, well outside the surveyed X range.
+      if(wall.site){
+        const {x:X,z:Z,angle,upper}=wall.site,dx=x-X,dz=z-Z;
+        vents[a]=-1000+dx*Math.cos(angle)-dz*Math.sin(angle);
+        vents[a+1]=(dx*Math.sin(angle)+dz*Math.cos(angle))/(upper?5.5:7.5);
+      }else{vents[a]=vent[0];vents[a+1]=vent[1]}
+      pos[b]=x-dx;pos[b+1]=y-dy;pos[b+2]=z-dz;
+      offset[b]=Math.round(dx*16000);offset[b+1]=Math.round(dy*16000);offset[b+2]=Math.round(dz*16000);
+      norm[b]=Math.round(nx*127);norm[b+1]=Math.round(ny*127);norm[b+2]=Math.round(nz*127);
+      if(ground)clear[written]=gap;
+      return written++;
+    }
+    // Lift only the visible cap. Keep every join between survey facets.
+    for(const face of faces)for(const p of face){
+      const [x,z,y]=p,gap=ground?.getX(cursor)??0;
+      const {normal}=geometry.attributes,sign=normal.getY(cursor)<0?-1:1;
+      gaps.set(String(p),gap);
+      index[at++]=vertex(x,z,y+lift,sign*normal.getX(cursor),sign*normal.getY(cursor),sign*normal.getZ(cursor),gap+lift);
+      cursor++;
+    }
+    wall.core=at;
+    if(!wall.station){
+      // Join the two offset contours at each corner. Limit the length
+      // of a mitre on the very acute ends of stepped wings.
+      const joins=new Map();
+      for(const f of folds)if(f.spans){
+        const [a,b]=f.ends,dx=b[0]-a[0],dz=b[1]-a[1],len=f.length;
+        const side=(f.opposite.x-a[0])*dz-(f.opposite.z-a[1])*dx>0?-1:1;
+        const dir=new T.Vector2(side*dz/len,-side*dx/len);
+        f.dir=dir;
+        for(const p of f.ends){
+          const k=String(p),sum=joins.get(k)??new T.Vector2();
+          joins.set(k,sum.add(dir));
+        }
+      }
+      for(const {ends:[a,b],dir,spans:count,plane} of folds)if(dir){
+        const ends=[a,b].map(p=>{
+          const m=joins.get(String(p)).clone().normalize();
+          return m.multiplyScalar(1/Math.max(.68,m.dot(dir)));
+        });
+        const g0=gaps.get(String(a)),g1=gaps.get(String(b));
+        // The inner seam uses exactly the same two endpoints as the
+        // original triangle. Subdivide only the outer, wind-loaded edge.
+        const first=written;
+        for(const p of [a,b]){
+          const {x,y,z}=plane.normal;
+          vertex(p[0],p[1],p[2]+.30,x,y,z,gaps.get(String(p))+.30);
+        }
+        // Keep the underside closed after the timber fades at distance.
+        for(const p of [a,b])vertex(p[0],p[1],p[2]-.075,0,-1,0,gaps.get(String(p))-.075,0,-.075);
+        for(let j=0;j<=count;j++){
+          const t=j/count,s=1-t,x=s*a[0]+t*b[0],z=s*a[1]+t*b[1],y=s*a[2]+t*b[2];
+          const off=ends[0].clone().lerp(ends[1],t);
+          const load=.065*Math.sin(x*1.23+z*.74)+.046*Math.sin(z*1.74-x*.67);
+          const row=written;
+          function rim(w,h,tilt){
+            vertex(x+off.x*w,z+off.y*w,y+h,dir.x*Math.sin(tilt),Math.cos(tilt),dir.y*Math.sin(tilt),s*g0+t*g1+h,off.x*w,h,off.y*w);
+          }
+          rim(.45,.31+load,.18);
+          rim(.68+load*.45,.21+load, .78);
+          rim(.73+load*.42,-.035+load*.24,1.51);
+          if(j){
+            triangle(first,row-3,row);triangle(first+2,row+2,row-1);
+            for(let k=row;k<row+2;k++){triangle(k-3,k-2,k);triangle(k,k-2,k+1)}
+          }
+        }
+        triangle(first,written-3,first+1);triangle(first+2,first+3,written-1);
+      }
+    }
+    wall.last=at;
+  }
+  geometry.setIndex(new T.BufferAttribute(index,1));
+  geometry.setAttribute('position',new T.BufferAttribute(pos,3));
+  geometry.setAttribute('normal',new T.BufferAttribute(norm,3,true));
+  geometry.setAttribute('snowOffset',new T.BufferAttribute(offset,3));
+  if(ground)geometry.setAttribute('clearance',new T.BufferAttribute(clear,1));
+  geometry.setAttribute('uv',new T.BufferAttribute(uv,2));
+  geometry.setAttribute('vent',new T.BufferAttribute(vents,2));
   const map=new T.DataTexture(data,n,n,T.RedFormat);
   map.magFilter=T.LinearFilter;map.minFilter=T.LinearMipmapLinearFilter;
   map.generateMipmaps=true;map.needsUpdate=true;

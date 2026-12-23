@@ -89,6 +89,8 @@ Each step between neighbours must fit the range −32,768 to 32,767 decimetres.
 - The horizon and all other layers use absolute values.
 
 Sample the local grids at cell centres. The first 2 m cell starts at 0 m and has its centre at 1 m.
+The optional `features.json` field `woodland50` marks distant forest cover. It contains 600 × 600 bits in row order, least significant bit first in each byte, encoded as standard base64. Each 50 m cell extends east and south from the grid origin at (−12,000, −12,000) m. The central 6 km use the canopy layer. Packs without the mask use simulated distant stands.
+
 The horizon includes both endpoints at −27,000 and +33,000 m on each local axis.
 
 ## Vector layers

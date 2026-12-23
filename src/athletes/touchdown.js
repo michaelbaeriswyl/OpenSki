@@ -13,7 +13,9 @@ function boot(ground,x,z,lift,roll=0){
   // Keep the downhill toe and uphill heel above the mesh, even
   // where one boot straddles the diagonal between terrain triangles.
   let y=-Infinity;
-  for(const dx of [-.075,.075])for(const dz of [-.202,.106]){
+  // Match the load-bearing tread inside the lifted toe and rounded heel.
+  for(const dz of [-.15,.07])for(const side of [-1,1]){
+    const dx=side*(dz<0?.058:.05);
     const base=ground(x+dx,z+cos(pitch)*dz-.0735*sin(pitch));
     y=max(y,base+.0735*cos(pitch)+sin(pitch)*dz);
   }

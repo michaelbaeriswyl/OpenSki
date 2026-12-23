@@ -152,7 +152,6 @@ async function init(){
   function setControls(walking=false){
     const flight=sport==='flight',board=sport==='board',speed=sport==='speed';
     el('finish').hidden=!walking;
-    el('vertical').classList.toggle('sr',!flight);
     el('journey').textContent=flight?'Flown':'Distance';
     el('measure').textContent=walking?'Walked':flight?'Clearance':'Descent';
     waiting=speed&&!s.launched;
@@ -249,7 +248,6 @@ async function init(){
       const action=s.air?'Descend':'Jump';
       if(jumpButton.textContent!==action)jumpButton.textContent=action;
     }
-    reading('speed',String(Math.round(3.6*s.v)));
     reading('down',Math.round(s.walk?.travel??(sport==='flight'?s.air:s.descent))+' m');
     reading('length',Math.round(s.travel)+' m');
     const [x,z]=points.at(-1);

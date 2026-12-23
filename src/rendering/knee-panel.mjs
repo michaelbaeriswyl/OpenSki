@@ -11,7 +11,7 @@ export function kneePanels(mount,board){
  const panels=upper.map((hi,k)=>{
    const lo=lower[k],a=lo.geometry.attributes,b=hi.geometry.attributes,n=a.position.count/17
    const strips=[]
-   const width=board ? .119 : cut[0],front=board ? .104 : cut[1],back=board ? .116 : cut[2]
+   const width=board ? .13 : cut[0],front=board ? .12 : cut[1],back=board ? .139 : cut[2]
    for(let j=0;j<n;j++){
     const angle=2*Math.PI*j/n,x=Math.cos(angle),z=Math.sin(angle)
     const side=k?1:-1,phase=side*x+.17*side
@@ -71,6 +71,12 @@ export function kneePanels(mount,board){
       attr.position.setXYZ((row<0?16+row:row)*n+j,vec.x,vec.y,vec.z)
     }
    }
+   // The lower ten rings are rigid in shin space. Only the ring
+   // adjoining the bend needs new normals on the fixed side.
+   a.position.clearUpdateRanges()
+   a.position.addUpdateRange(10*n*3,7*n*3)
+   a.normal.clearUpdateRanges()
+   a.normal.addUpdateRange(9*n*3,8*n*3)
    a.position.needsUpdate=true
    refitNormals(lo.geometry)
   }

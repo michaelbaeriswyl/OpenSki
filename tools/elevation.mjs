@@ -28,5 +28,55 @@ export function compactGrid(source, side, absolute) {
   }
   const encoded = gzipSync(bytes.subarray(0, end), {strategy: constants.Z_RLE, memLevel: 9});
   // Raw gzip starts with 0x1f. Prefix the compact stream with version 1.
-  return encoded.length + 1 < source.length ? Buffer.concat([Buffer.from([1]), encoded]) : source;
+  const plain = encoded.length + 1 < source.length ? Buffer.concat([Buffer.from([1]), encoded]) : source;
+  if (side < 512) return plain;
+  const grouped = groupTiles(grid, side, end);
+  return grouped.length + 1 < plain.length ? Buffer.concat([Buffer.from([2]), grouped]) : plain;
+}
+
+// Put tiles of similar roughness in the same deflate blocks. Smooth snow
+// has very different delta frequencies from buildings and cliff faces.
+// The original signed deltas are preserved, including the escape byte.
+function groupTiles(grid, side, length) {
+  const tiles = Math.ceil(side / 8) ** 2;
+  const data = Buffer.alloc(64 + tiles + length);
+  const sizes = new Uint32Array(16);
+  const delta = i => grid[i] - (i < side ? 0 : grid[i - side]);
+  let tile = 64;
+  for (let y = 0; y < side; y += 8) for (let x = 0; x < side; x += 8) {
+    const bottom = Math.min(side, y + 8), right = Math.min(side, x + 8);
+    let sum = 0, size = 0;
+    for (let j = y; j < bottom; j++) for (let k = x; k < right; k++) {
+      const d = Math.abs(delta(j * side + k));
+      sum += Math.min(80, d);
+      size += d > 127 ? 3 : 1;
+    }
+    const average = sum / ((bottom - y) * (right - x));
+    const group = Math.max(0, Math.min(15, Math.floor(3 * Math.log2(.5 + average))));
+    data[tile++] = group;
+    sizes[group] += size;
+  }
+  const positions = new Uint32Array(16);
+  let start = tile;
+  for (let i = 0; i < sizes.length; i++) {
+    positions[i] = start;
+    start += sizes[i];
+    data.writeUInt32LE(start, 4 * i);
+  }
+  tile = 64;
+  for (let y = 0; y < side; y += 8) for (let x = 0; x < side; x += 8) {
+    const group = data[tile++];
+    let at = positions[group];
+    for (let j = y; j < Math.min(y + 8, side); j++) for (let k = x; k < Math.min(x + 8, side); k++) {
+      const d = delta(j * side + k);
+      if (Math.abs(d) <= 127) data[at++] = d;
+      else {
+        data[at++] = 128;
+        data[at++] = d;
+        data[at++] = d >> 8;
+      }
+    }
+    positions[group] = at;
+  }
+  return gzipSync(data, {strategy: constants.Z_RLE, memLevel: 9});
 }

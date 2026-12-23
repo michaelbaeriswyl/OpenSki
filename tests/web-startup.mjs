@@ -32,7 +32,7 @@ async function checkWebKit() {
       assert.deepEqual(layers.sort(), ['/media/fabric.bin','/media/height.bin','/media/horizon.bin','/media/lighting.bin','/media/spruce.bin','/media/structures.bin','/media/trees.bin','/media/water.bin']);
       await page.tap('#mapToggle');
       await page.tap('#start');
-      await page.waitForFunction(() => Number(document.getElementById('speed').textContent) > 0);
+      await page.waitForFunction(() => parseInt(document.getElementById('length').textContent) > 0);
       await page.tap('#pause');
       await page.waitForSelector('#resume');
       assert.deepEqual(errors, []);

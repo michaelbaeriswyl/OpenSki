@@ -1,6 +1,7 @@
 import {refitNormals} from './indexed-normals.js';
 import {ridgeDetail} from './ridge-detail.js';
 import {snowHistory,ploughedEdges} from './snow-history.js';
+import {snowDisplacement} from './snow-shadows.js';
 import {snowSurface} from './snow-surface.js';
 import {buildingGLSL} from './building-shadow.js';
 import {wallContact,wallContactGLSL} from './wall-contact.js';
@@ -254,6 +255,21 @@ function surface(land,mask,rig,forest,sky,relief,alpine,walls){
     data[i*4+2]=mask[i];
   }
   crownShade(data,land.trees);
+  // Use mature stands to estimate the upper forest limit for this pack.
+  // A treeless survey should also have a treeless backdrop.
+  // A few isolated high trees should not raise the forest line of the
+  // whole range. Estimate its 98th percentile in 25 m elevation bands.
+  const bands=new Uint32Array(256);
+  let mature=0,treeLine=-10000;
+  for(const tree of land.scatter)if(tree.h>=18){
+    bands[clamp(Math.floor(tree.y/25),0,bands.length-1)]++;
+    mature++;
+  }
+  let remaining=mature*.02;
+  for(let i=bands.length-1;i>=0;i--){
+    remaining-=bands[i];
+    if(remaining<0){treeLine=25*i+12.5;break;}
+  }
   const field=new T.DataTexture(data,3000,3000);
   const streets=new T.DataTexture(land.streets.data,land.streets.width,land.streets.height,T.RedFormat);
   const cord=new T.DataTexture(ploughedEdges(land.groom,pisteGrid,segments),pisteGrid.width,pisteGrid.height);
@@ -274,35 +290,25 @@ function surface(land,mask,rig,forest,sky,relief,alpine,walls){
   const projected=alpine?'float cloudShade(sampler2D tex,vec3 p,vec3 d,float t){return 0.;}':cloudShadow;
   return new T.ShaderMaterial({side:T.DoubleSide,uniforms:{...sky,...rig.uniforms,...forest,...walls.uniforms,field:{value:field},relief:{value:relief.tex},grain:{value:grain},historySnow:{value:historySnow},
     summitHeight:{value:sky.cloudOrigin.value.y},
+    treeLine:{value:treeLine},
     snowCenter:{value:new T.Vector2(-100,-100)},streets:{value:streets},groom:{value:cord},lakeMask:{value:lake},seconds:{value:0}},
-    vertexShader:'uniform float edBerm;\n'+projected+indirectSky+`varying vec3 p,n;
+    vertexShader:snowDisplacement+projected+indirectSky+`varying vec3 p,n;
     uniform sampler2D grain;
     uniform float seconds;
     uniform vec3 sun;
     varying float cloudAmount;
     varying vec2 skyFlux;
-    uniform vec2 snowCenter;uniform float edPileHeight;
-    uniform sampler2D groom;
-    // The last snowcat blade pushes a shoulder of loose snow past the
-    // packed strip. Keep both meshes flush around equipment contact.
+    uniform vec2 snowCenter;
 
     void main(){
       p=position;n=normal;
-      // Drift normals carry the rise in y. Fade height and lighting
-      // every frame, independently of the less frequent geometry refresh.
-      if(n.y>=3.){
-        float buildingBank=step(4.,n.y);
-        float distBank=distance(cameraPosition.xz,p.xz);
-        float blend=1.-mix(smoothstep(23.,52.,distBank),smoothstep(86.,155.,distBank),buildingBank);
-        float mass=(n.y-3.-2.*buildingBank)*blend*edPileHeight;
-        p.y+=mass-.12*(1.-blend);
-        n=vec3(n.x*blend*edPileHeight,2.+mass,n.z*blend*edPileHeight);
+      // The contact patch shares this shader. Unpack its static grid
+      // and dynamic samples before lighting or terrain displacement.
+      if(normal.y==-2.){
+        p.xz=snowCenter+normal.xz;
+        n=vec3(position.x,2.,position.z);
       }
-      float reach=distance(cameraPosition,p);
-      if(reach<175.){
-        float piled=textureLod(groom,${pisteGrid.uv},0.).a;
-        p.y+=edBerm*.52*piled*smoothstep(3.,8.,reach)*(1.-smoothstep(80.,175.,reach));
-      }
+      displaceSnow(p,n,cameraPosition);
       cloudAmount=cloudShade(grain,p,sun,seconds);
       skyFlux=skyTransfer(p.xz,sun);
       // Lower only the nine interior DEM vertices beneath the snow patch.
@@ -312,7 +318,7 @@ function surface(land,mask,rig,forest,sky,relief,alpine,walls){
     fragmentShader:'uniform float edGrainNear,edGrainRange,edCliffRock,edCliffStart,edCliffSoft,edRidgeStrength,edGullyShade,edChannelDetail,edChannelSize,edRidgeReach,edPublicSky,edCloud,edCloudShadow,edGrooves,edPowder,edWind,edGlint,edScatter,edContact,edRuts,edOcclusion,edBounce,edHouse,edHaze;\n'+skyColor(alpine)+treeShadeGLSL+shadowGLSL+structureGLSL+buildingGLSL+wallContactGLSL+`
     uniform float edLakeLight,edRiderShade,edPisteWet,edPowderWet,edStoneWet;
     uniform sampler2D field,grain,lakeMask,groom,streets,relief,historySnow;
-    uniform float summitHeight;
+    uniform float summitHeight,treeLine;
     #ifdef SPRAY_SAMPLE
       ${projected}
       ${indirectSky}
@@ -335,7 +341,10 @@ function surface(land,mask,rig,forest,sky,relief,alpine,walls){
       vec3 up=mix(normalize(n+vec3(0.,.001,0.)),normalize(vec3(-g.x,1.,-g.y)),local);
       float surveyRange=max(abs(p.x-3000.),abs(p.z-3000.));
       float rangeMix=smoothstep(3020.,3250.,surveyRange);
-      vec4 ridge=texture2D(relief,clamp((p.xz+27025.)/60050.,1.5/1201.,1199.5/1201.));
+      // Local snow uses the full survey. Only the outer ranges need
+      // the horizon normal, curvature and occlusion sample.
+      vec4 ridge=vec4(128./255.,128./255.,0.,.5);
+      if(rangeMix>0.)ridge=textureLod(relief,clamp((p.xz+27025.)/60050.,1.5/1201.,1199.5/1201.),0.);
       vec2 grade=(ridge.rg*255.-128.)/84.;
       float crest=ridge.a-.5;
       up=normalize(mix(up,normalize(vec3(-grade.x,1.,-grade.y)),rangeMix));
@@ -359,7 +368,7 @@ function surface(land,mask,rig,forest,sky,relief,alpine,walls){
       drift*=1.12-.98*run;
       fleck*=1.06-.78*run;
       crust=mix(crust,.68*ridges,run);
-      float m=dot(up,sun)+.10*fleck+.052*crust;
+      float m=dot(up,sun)+(.10*fleck+.052*crust)*(1.-.8*rangeMix);
       #ifdef SPRAY_SAMPLE
         vec2 shade=vec2(0.);
       #else
@@ -371,6 +380,13 @@ function surface(land,mask,rig,forest,sky,relief,alpine,walls){
       // tower can block sunlight without adding light back to the snow.
       float exposureToSky=1.-smoothstep(.0,.03922,tex.b)*local;
       exposureToSky*=1.-rangeMix*smoothstep(.04,.96,ridge.b);
+      // Keep relief shadows, but let individual crowns replace the
+      // broad shadow cast by a filtered stand on the distant snow.
+      float standBlend=local*smoothstep(520.,1440.,dist);
+      if(standBlend>0.){
+        float blocked=textureLod(distant,p.xz/6000.,0.).r;
+        exposureToSky=mix(exposureToSky,1.-smoothstep(.0,.04,blocked),.69*standBlend);
+      }
       // Detailed fir lighting
 
       float treeDist=firReach>0.?length(p-structureCenter):dist;
@@ -387,7 +403,11 @@ function surface(land,mask,rig,forest,sky,relief,alpine,walls){
           fir=firShade(p,dist,false);
           openHeight=textureLod(distant,p.xz/6000.,0.).r;
         }
+        // The map stores height above the snow as a fraction of
+        // 63.75 m. Retain the broad 2.5 m transition, but let small
+        // nearby crests block some of the beam over the first 68 cm.
         float skyOpen=1.-smoothstep(0.,.03922,openHeight);
+        skyOpen*=1.-.22*smoothstep(0.,.68/63.75,openHeight);
         exposureToSky=mix(exposureToSky,skyOpen,nearFir);
         treeShadow=nearFir*skyOpen*fir.x;
       }
@@ -418,7 +438,8 @@ float daylight=smoothstep(0.,.035,sun.y);
       float exposure=smoothstep(.025,.21,slope);
       vec3 col=snow;
       float ridgeShade=0.;
-      if(rock>0.||rangeMix>0.){
+      float woods=tex.a*local*(1.-.52*standBlend);
+      if(rock>0.||local<.5){
         // Wind-scoured ribs expose rock. Snow collects in concave gullies.
         // Oblique bedding follows elevation. Two scales of frost break up
         // slopes without changing the surveyed silhouette or the contact map.
@@ -441,8 +462,8 @@ float daylight=smoothstep(0.,.035,sun.y);
         float shelf=shelfSnow*smoothstep(28.,150.,dist)*(1.-smoothstep(.30,.51,slope))
           *(1.-smoothstep(3500.,6500.,dist));
         rock*=1.-shelf*(.12+.13*(1.-rock));
-        float reliefShade=.64*crest+.105*fold+.095*strata;
-        reliefShade+=ridgeDetail*(.11*crest+.055*fold+.06*strata);
+        float reliefShade=.45*crest+.018*fold+.028*strata;
+        reliefShade+=ridgeDetail*(.11*crest+.018*fold+.02*strata);
         // A shallow lee slope receives less skylight where the ground
         // folds in. Use the same measured curvature as the exposed ribs.
         float hollow=smoothstep(.005,.24,-crest)*(1.-exposure);
@@ -486,9 +507,6 @@ float daylight=smoothstep(0.,.035,sun.y);
         col=mix(snow,stone,rock);
         ${ridgeDetail}
       }
-      // Outside the canopy survey there is elevation only. Keep the
-      // snow and stone shading instead of painting the lowlands as forest.
-      float woods=tex.a*local;
       // Introduce the broad canopy tint more gradually than the detailed
       // shadows fade. Skip the four crown samples on untinted near snow.
       #ifndef BARE_BANKS
@@ -510,7 +528,9 @@ float daylight=smoothstep(0.,.035,sun.y);
         woods*=mix(1.,cover,.34*nearFir);
       }
       // End crown gaps
-      col=mix(col,vec3(.04,.071,.11)+.09*diffuse+.1*fleck,woods*mix(.79,.48,local*smoothstep(42.,140.,dist)));
+      float tint=mix(.79,.45,smoothstep(42.,140.,dist));
+      vec3 firColor=vec3(.04,.071,.11)+.09*diffuse;
+      col=mix(col,firColor+.1*fleck,woods*tint);
       float snowDetail=1.-smoothstep(230.,850.,dist);
       float coverage=local*(1.-run)*(1.-smoothstep(.14,.62,rock))*(1.-smoothstep(.16,.87,woods));
       // Pixel footprint in metres. Keep broad banks and old ski cuts at every
@@ -577,7 +597,7 @@ float daylight=smoothstep(0.,.035,sun.y);
         vec2 lee=vec2(.87*sun.x+.49*sun.z,.87*sun.z-.49*sun.x);
         float windLight=dot(lee,crustField.xy);
         float reliefFade=cushion*(1.-aerial)*mix(1.,.40+.60*fine,enabled);
-        float leeShade=.114*min(0.,windLight)+.061*max(0.,windLight);
+        float leeShade=.166*min(0.,windLight)+.079*max(0.,windLight);
         soft+=edWind*reliefFade*(leeShade*(.52+.48*light)+.047*crustField.z-.019);
         float crystals=smoothstep(.56,.76,crust)*(1.-smoothstep(3.,11.,dist));
         soft+=vec3(.102,.098,.091)*edGlint*crystals*(.56+light*(.28+sheen));
@@ -788,7 +808,7 @@ float daylight=smoothstep(0.,.035,sun.y);
       // snow ribs and slate outcrops even beyond the playable survey.
       float crag=smoothstep(.034,.16,1.-up.y)*smoothstep(170.,780.,dist);
       col*=1.+crag*(.21*drift+.33*fleck+.17*(diffuse-.5));
-      col*=1.-vec3(1.08,1.,.85)*ridgeShade;
+      col*=1.-vec3(1.39,.98,.47)*ridgeShade;
       float layers=smoothstep(95.,1370.,dist)*winter*(1.-smoothstep(3400.,11000.,dist));
       fog=mix(fog,vec3(.59,.68,.81),.68*layers);
       haze+=.07*layers*smoothstep(140.,1210.,summitHeight-p.y)*(1.-haze);
@@ -806,6 +826,20 @@ float daylight=smoothstep(0.,.035,sun.y);
         float rim=crown*litSnow*light*smoothstep(-.04,.38,m)*(.66+.34*slopeKey);
         vec3 glow=mix(vec3(.39,.185,.065),vec3(.24,.22,.19),winter);
         col+=reliefGain*rim*glow*max(vec3(0.),1.05-col);
+      }
+      // Sky light stays blue on the lee side, while distant layers
+      // converge on the horizon colour without bleaching the middle ridge.
+      if(rangeMix>0.){
+        float daylightSnow=rangeMix*winter*litSnow*(1.-woods);
+        float cool=daylightSnow*(1.-diffuse);
+        float flank=daylightSnow*light*smoothstep(.035,.405,.237-dot(up.xz,sun.xz)-.94*crest);
+        col*=1.-vec3(.55,.34,.115)*flank;
+        col*=1.-vec3(.36,.144,.012)*cool;
+      }
+      if(dist>2500.){
+        float depth=smoothstep(2500.,14000.,dist)*winter;
+        fog=mix(fog,vec3(.225,.42,.745),.88*depth*(1.-smoothstep(15000.,26500.,surveyRange)));
+        haze+=.45*depth*(1.-haze);
       }
       gl_FragColor=vec4(mix(max(col,vec3(.003)),fog,min(1.,haze*edHaze)),1.);
       #ifdef SPRAY_SAMPLE
@@ -970,7 +1004,7 @@ export function backdropGrid(i,j,height,tiles,ridges){
     stitchBackdrop(geo,patches(geo),i,j,height,tiles):{geo,parts:patches(geo)};
 }
 export function landscape(scene,land,mask,rig,forest,sky,alpine){
-  const ridges=ridgeSplits(land.far),relief=ridgeLight(ridges,sky.sun.value);
+  const ridges=ridgeSplits(land.far,land.horizon),relief=ridgeLight(ridges,sky.sun.value);
   const walls=wallContact(land.roofs,land.lifts);
   const peak=mountain.summit;
   const origin=new T.Vector3(peak.x,land.height(peak.x,peak.z),peak.z);

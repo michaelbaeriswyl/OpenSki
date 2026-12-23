@@ -1,3 +1,5 @@
+import {twin} from '../athletes/ski-profile.js'
+
 // In the skier frame, find the lateral clearance from the line to each
 // padded joint. A parabola bounds the circular cross section and eases
 // out as a point passes in front of or behind the shaft.
@@ -43,6 +45,10 @@ export function clearPole(side,hand,axis,sh,el,body,hip,knee,ankle,plant,length)
   if(pin===1)hand.copy(tip).addScaledVector(axis,-length)
  }
  if(hand.equals(start)&&axis.equals(dir))return
+ refitArm(hand,axis,sh,el,start,elbowStart,center)
+}
+
+function refitArm(hand,axis,sh,el,start,elbowStart,center){
  const arm=center.subVectors(hand,sh)
  const l=arm.length()
  arm.normalize()
@@ -53,4 +59,56 @@ export function clearPole(side,hand,axis,sh,el,body,hip,knee,ankle,plant,length)
  bend.addScaledVector(pole,-Math.min(.10,change*.7)).normalize()
  el.lerpVectors(sh,hand,.5).addScaledVector(bend,Math.sqrt(Math.max(0,.315**2-.25*l*l)))
  el.lerp(elbowStart,Math.max(0,1-change/.075))
+}
+
+// Keep the pole arc from the arm solver unless an actual ski is nearby.
+// Each station covers the deck width, its thickness and the short span
+// to the next station, including both curved ends under flex.
+export function clearSkis(side,hand,axis,sh,el,supports,length,center,normal){
+ let depth,lever,start,moved=false
+ function check(t,r){
+  const x=t*axis.x-center.x,y=t*axis.y-center.y,z=t*axis.z-center.z
+  const d2=x*x+y*y+z*z
+  if(r<=depth||d2>=(r-depth)**2)return
+  const d=Math.sqrt(d2)
+  depth=r-d
+  lever=t
+  normal.set(x,y,z)
+  if(d<.001)normal.set(side,0,0)
+  else normal.multiplyScalar(1/d)
+ }
+ function avoidSki({foot,bend}){
+  const q=foot.quaternion
+  const across=2*(q.x*q.z+q.y*q.w),rise=2*(q.x*q.y-q.z*q.w)
+  const edge=side*(foot.position.x-hand.x)+Math.max(.887*side*across,-1.07*side*across)+Math.max(0,.25*side*rise)
+  if(Math.min(side*axis.x*length,-.106*side*axis.x)>edge+.13)return
+  for(let i=0;i<twin.stations.length;i++){
+   const {w,y,z,weight}=twin.stations[i]
+   center.set(0,y+weight*bend+.0075,z).applyQuaternion(q).add(foot.position).sub(hand)
+   // The shaft and tip form one continuous segment. Treat the basket
+   // as a bounding sphere so its rim clears at every angle.
+   const t=Math.max(-.106,Math.min(length,center.dot(axis)))
+   check(t,w+(t<.1?.027:.017))
+   check(1.111,w+.059)
+  }
+ }
+ for(let pass=0;pass<8;pass++){
+  depth=0
+  for(let i=0;i<supports.length;i++)avoidSki(supports[i])
+  if(depth<.0005)break
+  moved=true
+  if(lever<.35){
+   // Only a ski raised into the grip can require a new wrist position.
+   start??=hand.clone()
+   hand.addScaledVector(normal,depth)
+   hand.sub(sh).clampLength(0,.625).add(sh)
+  }else{
+   // Deflect outward rather than crossing the other ski or pushing
+   // a planted tip further into the snow.
+   if(normal.x*side<.1||normal.y<0)normal.set(side,0,0)
+   axis.addScaledVector(normal,depth/lever).normalize()
+  }
+ }
+ if(start)refitArm(hand,axis,sh,el,start,el.clone(),center)
+ return moved
 }

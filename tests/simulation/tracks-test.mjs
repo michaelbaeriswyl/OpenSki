@@ -46,7 +46,8 @@ function checkPressure(sport){
   let t=0;
   const draw=(edge,landing=0,packed=0,v=16,brake=0)=>{
     t+=.1;
-    snow({sport,t,x:0,d:t*16,travel:t*16,v,yaw:0,edge,landing,brake,packed});
+    // Isolate pressure by comparing successive cuts at the same drift depth.
+    snow({sport,t,x:0,d:0,travel:t*16,v,yaw:0,edge,landing,brake,packed});
   };
   const profile=(j=0)=>{
     const i=j*6,left=positions[0],right=positions[sport==='board'?0:1];
@@ -153,6 +154,10 @@ export function checkTracks(land){
     const scene=new Scene(),height=(x,z)=>1000+.12*x+.08*z;
     const snow=trail(scene,height,()=>.5);
     const strips=scene.children.filter(m=>m.geometry.attributes.color);
+    const [left,right]=strips.map(strip=>strip.geometry);
+    assert.equal(left.index,right.index);
+    assert.equal(left.attributes.color,right.attributes.color);
+    assert.notEqual(left.attributes.position,right.attributes.position);
     const draw=(t,air=0,fall=null)=>snow({sport,t,x:0,d:t*16,travel:t*16,v:16,yaw:0,air,fall,edge:0,landing:0,brake:0});
     function measure(){
       const {attributes:{position},index,drawRange}=strips[0].geometry;

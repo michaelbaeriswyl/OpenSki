@@ -56,11 +56,15 @@ export function horizon(land,delay=0,dir=sun,output){
     // inner loop when the incoming ray lies at a smaller index.
     const delta=shift<0?1:-1;
     let minor=delta>0?0:n-1,i=major*(alongZ?n:1)+minor*stride;
-    for(let k=0;k<n;k++,minor+=delta,i+=delta*stride){
+    const advance=delta*stride;
+    for(let k=0;k<n;k++,minor+=delta,i+=advance){
       const y=dem[i]*.1,src=minor-shift;
       const incoming=src<0||src>=n?0:ridge[src]-2*fall;
-      ridge[minor]=Math.max(incoming,y+mask[i]*.25);
-      mask[i]=clamp(Math.round((incoming-y)*4),0,255);
+      const local=y+mask[i]*.25;
+      ridge[minor]=incoming>local?incoming:local;
+      // Most snow faces the sun. Skip rounding for unshaded samples.
+      const height=(incoming-y)*4;
+      mask[i]=height<=0?0:height>=255?255:Math.round(height);
     }
   }
   return mask;

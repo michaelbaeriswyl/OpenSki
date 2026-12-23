@@ -1,4 +1,4 @@
-import {reflectedAlps} from './glass.js';
+import {reflectedAlps,riderGlass} from './glass.js';
 import {settings} from './look.js';
 import {castStructure} from './structure-shadows.js';
 import * as T from 'three';
@@ -116,7 +116,7 @@ export function terminal(site,sky,strip){
   box(iron,0,(roof+10.16)/2,0,3,10.16-roof,deck*.61);
   for(let i=-2;i<=2;i++){
     for(const side of [-1,1]){
-      box(i===1?0xb49267:glass,side*1.52,(roof+10.24)/2,i*deck*.118,.06,9.32-roof,deck*.11);
+      box(i===1?0x456277:glass,side*1.52,(roof+10.24)/2,i*deck*.118,.06,9.32-roof,deck*.11);
     }
   }
   for(const side of [-1,1]){
@@ -157,7 +157,7 @@ export function terminal(site,sky,strip){
       : sky?.edBaseWet??{value:settings.baseWet??1};
     shader.vertexShader='attribute float finishKind; varying vec3 panel;\n'+shader.vertexShader.replace(
       '#include <begin_vertex>','#include <begin_vertex>\n panel=vec3(uv,finishKind);');
-    shader.fragmentShader=reflectedAlps+'uniform vec3 glassSun; uniform float glassNoon,stripRow,glassAmount; varying vec3 panel; uniform float edStationFinish;\n'+shader.fragmentShader
+    shader.fragmentShader=reflectedAlps+riderGlass(shader,sky)+'uniform vec3 glassSun; uniform float glassNoon,stripRow,glassAmount; varying vec3 panel; uniform float edStationFinish;\n'+shader.fragmentShader
       .replace('#include <roughnessmap_fragment>',`
         #include <roughnessmap_fragment>
         float polish=edStationFinish*(1.-smoothstep(50.,126.,length(vViewPosition)));
@@ -177,6 +177,7 @@ export function terminal(site,sky,strip){
           vec2 inset=min(panel.xy,1.-panel.xy);
           float seal=smoothstep(.0,.11,min(inset.x,inset.y));
           vec3 reflected=alpineGlass(ray,stripRow,glassSun,glassNoon);
+          reflected=riderGlass(reflected,cameraPosition-vViewPosition*mat3(viewMatrix),ray);
           float fresnel=.19+.42*pow(grazing,5.);
           vec3 glazed=mix(.62*outgoingLight,reflected*vec3(.60,.82,.99),fresnel);
           outgoingLight=mix(outgoingLight,glazed*(.65+.35*seal),saturate(glassAmount*polish));

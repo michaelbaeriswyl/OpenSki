@@ -88,3 +88,97 @@ vec3 alpineGlass(vec3 ray,float strip,vec3 sun,float noon){
   return scene+sunspot*vec3(2.,1.45,.87)*(1.-ridge.a);
 }
 `;
+
+// The same animated capsules that shade the snow are already bound to
+// the building shaders. Add the clothing type once per sport change.
+// This avoids a second camera, scene pass or texture per window.
+export function glassRider(rig){
+  const fabric=new Float32Array(rig.uniforms.bones.value.length/2);
+  const jacket=new T.Color(),visor=new T.Vector3();
+  let helmet,coat;
+  function select(){
+    fabric.fill(0);
+    helmet=coat=undefined;
+    for(const [i,{node}] of rig.parts.entries()){
+      if(node.name==='helmet'){
+        helmet=node;
+        fabric[i]=2;
+      }else if(node.name==='shell'){
+        fabric[i]=1;
+      }else if(node.name==='upper'||node.name==='forearm'){
+        fabric[i]=3;
+        if(node.name==='upper')coat=node.material.color;
+      }
+    }
+  }
+  function update(){
+    if(coat)jacket.copy(coat);
+    if(helmet)visor.set(0,0,-1).transformDirection(helmet.matrixWorld);
+  }
+  return {select,update,uniforms:{
+    riderFabric:{value:fabric},riderCoat:{value:jacket},riderVisor:{value:visor}
+  }};
+}
+
+export function riderGlass(shader,sky){
+  if(!sky.glassRider)return 'vec3 riderGlass(vec3 scene,vec3 p,vec3 ray){return scene;}\n';
+  Object.assign(shader.uniforms,sky.glassRider.uniforms);
+  return `
+uniform float riderFabric[bones.length()/2];
+uniform vec3 riderCoat,riderVisor;
+vec3 riderGlass(vec3 scene,vec3 p,vec3 ray){
+  // Reject distant panes and rays missing the athlete before tracing
+  // individual limbs. Keep the ray in metres relative to the boots.
+  vec3 origin=p-caster;
+  vec3 centre=vec3(0.,.95,0.)-origin;
+  float along=dot(centre,ray);
+  vec3 gap=centre-ray*along;
+  if(along<=0. || along>=10. || dot(gap,gap)>2.25)return scene;
+  float closest=12.,kind=0.,coverage=0.;
+  float blur=.008+.002*along;
+  vec3 outward=vec3(0.);
+  for(int i=0;i<bones.length();i+=2){
+    float r=bones[i].w;
+    if(r<=0. || r>.45)continue;
+    float part=riderFabric[i/2];
+    // Fill the shoulder seams and allow for the helmet's thinner shell.
+    if(part==3.)r*=1.13;
+    if(part==2.)r*=.90;
+    vec3 a=bones[i].xyz-origin;
+    vec3 axis=bones[i+1].xyz-bones[i].xyz;
+    // Most pane pixels miss the boots, poles and lower limbs. Cull
+    // each capsule against its enclosing sphere before the division.
+    vec3 mid=a+.5*axis;
+    vec3 miss=mid-ray*dot(ray,mid);
+    if(dot(miss,miss)>.5*dot(axis,axis)+2.*(r+blur)*(r+blur))continue;
+    vec3 side=axis-ray*dot(axis,ray);
+    float t=clamp(-dot(a,side)/max(.000001,dot(side,side)),0.,1.);
+    vec3 point=a+t*axis;
+    float z=dot(point,ray);
+    vec3 delta=z*ray-point;
+    float d2=dot(delta,delta);
+    if(z<=0. || d2>=(r+blur)*(r+blur))continue;
+    float front=sqrt(max(0.,r*r-d2));
+    if(z-front>=closest)continue;
+    closest=z-front;
+    outward=(delta-front*ray)/r;
+    kind=part;
+    coverage=max(coverage,1.-smoothstep(r-blur,r+blur,sqrt(d2)));
+  }
+  if(coverage<=0.)return scene;
+  vec3 color=(kind==1. || kind==3.)?riderCoat:vec3(.019,.026,.043);
+  float light=.42+.12*outward.y+.35*max(0.,dot(outward,sun));
+  if(kind==1.){
+    float zip=abs(dot(outward.xz,vec2(-riderVisor.z,riderVisor.x)));
+    if(dot(outward,riderVisor)>.4)light*=.42+.58*smoothstep(.0,.075,zip);
+  }else if(kind==2.){
+    float face=dot(riderVisor,outward);
+    float lens=smoothstep(.45,.63,face)*(1.-smoothstep(.16,.33,abs(outward.y+.12)));
+    vec3 amber=mix(vec3(1.,.54,.075),vec3(.33,.085,.01),smoothstep(-.31,.08,outward.y));
+    color=mix(color,amber,lens);
+  }
+  light*=.24+.76*smoothstep(-.06,.11,sun.y);
+  return mix(scene,color*light,coverage*.91*(1.-smoothstep(5.,10.,along)));
+}
+`;
+}

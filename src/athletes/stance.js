@@ -1,4 +1,5 @@
-import {absorption} from './absorption.js';
+import {absorption,glideSpring} from './absorption.js';
+import {makeAirbornePose} from './airborne.js';
 import {crossSupport} from './base-contact.js';
 import * as T from 'three';
 import {twin,directional} from './ski-profile.js';
@@ -57,7 +58,7 @@ function support(height,centre,edge,load,yaw,level,shape){
   return {position:centre,rotation,bend};
 }
 
-function fitFoot(height,torso,side,edge,air,release,wedge,halfTrack,level,slide,s){
+function fitFoot(height,torso,side,edge,air,release,wedge,halfTrack,level,slide,s,jump){
   const fall=s.fall;
   const neutral=vec().set(side*halfTrack,0,-.103*side*edge+.036*side*slide);
   const origin=neutral.clone().applyQuaternion(torso);
@@ -81,13 +82,17 @@ function fitFoot(height,torso,side,edge,air,release,wedge,halfTrack,level,slide,
     // ski so a raised obstacle cannot cut through it during the transition.
     const fly=min(1,air*1.36);
     const extend=s.sport==='speed'&&!s.fall?T.MathUtils.smoothstep(air,.5,1.5):0;
-    const free=vec().set(side*(.154+.023*fly),.016*abs(edge)+fly*(.057+.033*side)*(1-.85*extend),
-      -.103*side*edge-.087*side*fly).applyQuaternion(torso);
+    // Gather the skis together, then reach for the snow with both feet.
+    const w=jump?.weight??0,reach=jump?.reach??0;
+    const kneeLift=.057+w*(.036*(jump?.gather??0)-.048*reach-.018)+(.033-.027*w)*side;
+    const free=vec().set(side*(.154+(.023-.029*w)*fly),.016*abs(edge)+fly*kneeLift*(1-.85*extend),
+      -.103*side*edge-(.087-.069*w)*side*fly).applyQuaternion(torso);
     // Lead with the tips on a small jump. Use the running surface
     // under the skis as the reference, independent of torso dive.
     const freeFlight=T.MathUtils.smoothstep(air,.38,.85);
-    const nose=new T.Quaternion().setFromEuler(new T.Euler(.086,side*.046*fly,0));
-    const tilt=new T.Quaternion().setFromEuler(new T.Euler(.105,side*.046*fly,-.53*edge));
+    const toe=side*(.046-.042*w)*fly;
+    const nose=new T.Quaternion().setFromEuler(new T.Euler(.086,toe,0));
+    const tilt=new T.Quaternion().setFromEuler(new T.Euler(.105+w*(.016-.098*reach),toe,-.53*edge));
     const target=rotation.clone().multiply(nose).slerp(tilt.premultiply(torso),freeFlight);
     rotation.slerp(target,release);
     if(s.jumpPitch)rotation.multiply(new T.Quaternion().setFromAxisAngle(vec().set(1,0,0),s.jumpPitch));
@@ -118,7 +123,12 @@ function fitFoot(height,torso,side,edge,air,release,wedge,halfTrack,level,slide,
 
 export function makeStance(land){
   let lean,pitch,roll,compression,width,grounded,absorb;
-  return (s,dt,restingPoles=false)=>{
+  const settle=glideSpring();
+  const airborne=makeAirbornePose(land);
+  return (s,dt,restingPoles=false,packed=1,trajectory=s)=>{
+    // The takeoff pose lowers the boots briefly. Predict flight from the
+    // unmodified clearance so the leg extension cannot shorten the arc.
+    const jump=airborne(trajectory);
     const {heading,x,y,z,air}=s,c=cos(heading),d=sin(heading);
     // No high-speed lean while stepping through a stationary turn.
     const edge=s.edge*(1-.8*(s.pivotLean||0)*(1-T.MathUtils.smoothstep(s.v,.25,3.6)));
@@ -160,7 +170,7 @@ export function makeStance(land){
     // Ease the edges back in with the torso on landing. Let deliberate
     // carves, snowploughs and impact poses control their own edge angle.
     const level=grounded*(1-T.MathUtils.smoothstep(abs(edge),.04,.65))*(1-wedge)*(1-spread)*(1-(s.guard||0));
-    const feet=[-1,1].map(side=>fitFoot(height,torso,side,edge,air,release,wedge,spacing,level,spread*(s.fall?.side??0),s));
+    const feet=[-1,1].map(side=>fitFoot(height,torso,side,edge,air,release,wedge,spacing,level,spread*(s.fall?.side??0),s,jump));
     // Trail rows use horizontal offsets, even on a cross-slope.
     const halfTrack=.5*feet[1].position.clone().sub(feet[0].position).applyQuaternion(torso).x;
     // Keep extra knee travel in reserve when bracing on a crease.
@@ -175,8 +185,9 @@ export function makeStance(land){
     const targetFlex=absorption(s,height);
     const travel=1.8*dt;
     // Release residual travel over several ticks when a fall begins.
-    absorb=dt>0&&s.t>0&&s.sport==='ski'&&absorb!==undefined
+    absorb=dt>0&&s.t>0&&(s.sport==='ski'||s.sport==='speed')&&absorb!==undefined
       ?clamp(targetFlex,absorb-travel,absorb+travel):targetFlex;
-    return {absorb,gx,gz,lean,pitch:tilt,roll,grounded,feet,compression,down,cross,halfTrack,edge,brace,height:s.pivot||restingPoles||s.pole?height:undefined};
+    const rebound=settle(s,dt,targetFlex,packed);
+    return {absorb,rebound,jump,gx,gz,lean,pitch:tilt,roll,grounded,feet,compression,down,cross,halfTrack,edge,brace,height:s.pivot||restingPoles||s.pole?height:undefined};
   };
 }

@@ -100,7 +100,8 @@ export function terrain(deltas,horizon,water,canopy,features,prepare){
   // All water cells are solid in winter. Retain the mask for
   // shading, tree exclusion and firmer contact underfoot.
   const sweep=collider(huts,poles,trees,null,height,hutsAt);
-  const land={streets,packed:(x,z)=>lake(x,z)?1:packedAt(groom,x,z),height,far,slope,lake,trees,scatter,canopy,obstacle,buildings,lifts,roofs,groom,dem,water,sweep};
+  const land={streets,packed:(x,z)=>lake(x,z)?1:packedAt(groom,x,z),height,far,horizon,slope,lake,trees,scatter,canopy,obstacle,buildings,lifts,roofs,groom,dem,water,sweep};
+  if(features.woodland50)land.woodland50=features.woodland50;
   prepare?.(land);
   land.guides=courseGuides(land);
   return land;

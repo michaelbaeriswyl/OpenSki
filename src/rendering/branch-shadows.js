@@ -126,6 +126,8 @@ export function branchShadows(renderer,scene,land,horizon,growth) {
     pack(radius+(flight?210:185))
     const shrubsVisible=shrubs&&shrubs.cast(eye)
     uniforms.firReady.value=crown.count+twigs.count>0||!!shrubsVisible
+    // Keep a complete sampler, but skip the depth pass above the treeline.
+    if(!uniforms.firReady.value&&uniforms.firMap.value)return
     const before=renderer.getRenderTarget()
     try{renderer.setRenderTarget(target);renderer.render(world,camera);uniforms.firMap.value=depth}
     finally{renderer.setRenderTarget(before)}
