@@ -5,6 +5,7 @@ import {createHash} from 'node:crypto';
 import {notices} from './notices.mjs';
 import {mountainLayers} from './layers.mjs';
 import {build} from 'esbuild';
+import {jackets} from '../src/athletes/outfit.js';
 import {readFileSync,writeFileSync,mkdirSync,lstatSync} from 'node:fs';
 const read=file=>readFileSync(file,'utf8');
 const args=process.argv.slice(2).filter(a=>a!=='--pages');
@@ -15,6 +16,9 @@ const counts=process.argv.includes('--pages')&&pack.id==='schwarzsee';
 const escape=value=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const link='<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>';
 const fields={
+  JACKETS:Object.entries(jackets).map(([name,[color]])=>
+    `<input type="radio" name="jacket" value="${escape(name)}" title="${escape(name)}" aria-label="${escape(name)}" style="--swatch:#${color.toString(16).padStart(6,'0')}"${name==='Ember'?' checked':''}>`
+  ).join(''),
   PRIVACY:counts?'<h3>Privacy</h3><p>We count page loads, prompt copies, runs and play sessions. We keep separate daily totals by sport, country, device and source for 30 days. No cookies or player IDs. Your tab remembers when you play and how you arrived. Cloudflare handles web requests, including IP addresses.</p>':'',
   VERSION:escape(JSON.parse(read('package.json')).version.replace(/\.0$/,'')),
   DIGEST:createHash("sha256").update(JSON.stringify(pack)).digest("hex"),

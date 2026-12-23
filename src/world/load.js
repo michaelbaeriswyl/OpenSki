@@ -26,13 +26,8 @@ async function layer(source,cache,signal){
   }
 }
 
-async function readLayers(cache,progress,requests){
-  let done=0;
-  async function read(source){
-    const bytes=await layer(source,cache,requests.signal);
-    if(!requests.signal.aborted)progress?.(++done,lighting?8:6);
-    return bytes;
-  }
+async function readLayers(cache,requests){
+  const read=source=>layer(source,cache,requests.signal);
   const decode=async source=>unpack(await read(source),Uint8Array);
   try{
     return await Promise.all([
@@ -53,8 +48,8 @@ async function readLayers(cache,progress,requests){
   }
 }
 
-export async function load(cache='force-cache',prepare,progress,requests=new AbortController()){
-  const [near,far,water,trees,features,sky,atlas,cloth]=await readLayers(cache,progress,requests);
+export async function load(cache='force-cache',prepare,requests=new AbortController()){
+  const [near,far,water,trees,features,sky,atlas,cloth]=await readLayers(cache,requests);
   if(sky&&sky.length!==187500)throw Error('Invalid lighting grid');
   // A failed download must never leave a partially installed scene.
   setSpruce(atlas);

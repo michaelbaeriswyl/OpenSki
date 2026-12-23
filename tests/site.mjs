@@ -43,8 +43,12 @@ try{
     });
     await page.goto('https://openski.test/',{waitUntil:'domcontentloaded'});
     // Keep one layer pending while the rider picks a sport and time.
-    await page.waitForFunction(()=>document.querySelector('#mapToggle').textContent.includes('7/8'));
+    await page.waitForSelector('#planner:not([inert])');
+    assert.equal(await page.innerText('#mapToggle'),'Ride Solo');
+    assert.equal(await page.getAttribute('#mapToggle','aria-busy'),'true');
     assert.ok(await page.isDisabled('#mapToggle'));
+    const firstMenu=await page.locator('#planner').boundingBox();
+    assert.ok(firstMenu&&await page.isHidden('#loading'));
     await page.click('[data-sport=board]');
     await page.click('input[value=Lagoon]');
     await page.locator('#hour').press('ArrowRight');
@@ -60,6 +64,8 @@ try{
       await retry.click();
     }
     await page.waitForSelector('#mapToggle:enabled');
+    assert.equal(await page.getAttribute('#mapToggle','aria-busy'),null);
+    assert.deepEqual(await page.locator('#planner').boundingBox(),firstMenu,'menu moved during loading');
     assert.equal(await page.getAttribute('[data-sport=board]','aria-pressed'),'true');
     assert.equal(await page.inputValue('#jackets input:checked'),'Lagoon');
     assert.equal(await page.inputValue('#hour'),time);

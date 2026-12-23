@@ -6,15 +6,15 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2058%2044%22%3E%3Ccircle%20cx%3D%2238%22%20cy%3D%2213%22%20r%3D%2212%22%20fill%3D%22%23ff7549%22%2F%3E%3Cpath%20fill%3D%22%23222b44%22%20d%3D%22M0%2040%2022%205l15%2023%205-8%2014%2020H43L22%2022%2011%2040zM17%2040l6-10%2011%2010z%22%2F%3E%3C%2Fsvg%3E">
 <title>OpenSki</title><style>/* LEAFLET */
 /* STYLE */</style></head>
-<body data-mode="loading">
+<body data-mode="map">
 <canvas id="mountain"></canvas>
-<div id="loading" role="status"><span id="message">Loading Mountains</span></div>
+<div id="loading" role="status"><span id="message"></span></div>
 <div id="ambience">
 <button id="orbit" aria-label="Pause camera"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="on" d="M8 6v12m8-12v12"/><path class="off" d="M7 5l11 7-11 7z"/></svg></button>
 <button id="wind" aria-label="Enable wind sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-4v14l-5-4H3z"/><path class="on" d="M16 9q3 3 0 6m3-9q6 6 0 12"/><path class="off" d="M16 10l5 5m0-5-5 5"/></svg></button>
 </div>
 <div id="setup">
-<section id="planner" class="card">
+<section id="planner" class="card" inert>
 <header>
 <h1><svg viewBox="0 0 58 44" aria-hidden="true"><circle cx="38" cy="13" r="12" fill="#ff7549"/><path fill="currentColor" d="M0 40 22 5l15 23 5-8 14 20H43L22 22 11 40z"/><path fill="currentColor" d="m17 40 6-10 11 10z"/></svg>OpenSki</h1>
 <p id="pitch">Ride the mountain. <button id="makeMountain" aria-haspopup="dialog" aria-controls="credits">Build your own</button></p>
@@ -28,9 +28,9 @@
 <button data-sport="flight" aria-pressed="false"><svg viewBox="0 0 32 24"><path d="M2 11C3 0 29 0 30 11Q16 4 2 11Zm3 0 10 7h2l10-7m-11 7v4m-4-13 3 9m5-9-3 9"/></svg>Paraglide</button>
 <button data-sport="speed" aria-pressed="false" title="Boost to raise the wing. Jump on skis. Pull back to climb briefly or push forward to dive."><svg viewBox="0 0 32 24" aria-hidden="true"><path d="M3 9C6 0 24 0 27 8Q15 4 3 9Zm3-1 8 6 10-7m-10 7 3 3-3 4M6 21h17q3 0 4-2M11 18h12q3 0 4-2"/></svg>Speed Flyer</button>
 </div>
-<div id="jackets" role="radiogroup" aria-label="Jacket color"><span>Jacket</span></div>
+<div id="jackets" role="radiogroup" aria-label="Jacket color"><span>Jacket</span>{{JACKETS}}</div>
 <div id="timeRow"><label for="hour">Time</label><input id="hour" type="range" min="6" max="18" step="0.5" value="13" aria-label="Time of day" title="Swiss local time"><output for="hour" id="timeLabel" aria-hidden="true">13:00</output></div>
-<button id="mapToggle" class="go" aria-expanded="false" aria-controls="details">Ride Solo</button>
+<button id="mapToggle" disabled aria-busy="true" class="go" aria-expanded="false" aria-controls="details">Ride Solo</button>
 <footer><button id="creditsButton" aria-haspopup="dialog" aria-controls="credits">About OpenSki</button><small id="version">v{{VERSION}}</small></footer>
 </section>
 <section id="details" class="card" aria-label="{{NAME}} map and route options" hidden>

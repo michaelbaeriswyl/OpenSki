@@ -26,7 +26,11 @@ export function summitCamera(camera,s,{seconds,width,height,frameHeight=height,l
   camera.lookAt(s.x,y+focus,s.z);
   camera.fov=51;
   // Frame the rider above the card and extend the same view to the bottom.
-  camera.setViewOffset(width,frameHeight,(.5-xFraction)*width,-frameHeight*(flight?.015:.03),width,height);
+  // Match the cover crop on wide displays. Bound the zoom so a very
+  // wide screen still includes the skis. Wings need their own framing.
+  const photoWidth=Math.max(width*xFraction/.69,width*(1-xFraction)/.31);
+  const projection=flight?frameHeight:Math.min(frameHeight*1.35,Math.max(frameHeight,photoWidth*1520/2560));
+  camera.setViewOffset(width,projection,(.5-xFraction)*width,projection*.5-frameHeight*(flight?.515:.53),width,height);
 }
 
 // The mountain, renderer and sound context are shared with the actual run.
@@ -82,13 +86,14 @@ export function summitPreview(land,fx,render){
   id('setup').addEventListener('click',invalidate);
   id('setup').addEventListener('change',invalidate);
   id('credits').addEventListener('close',invalidate);
-  let gust=0,failed=false;
+  let gust=0,failed=false,orbitAfter=0;
   function frame(now){
     if(!active())return;
     if(now>=gust){breeze();gust=now+230}
     if(failed||!id('details').hidden||id('credits').open){last=0;return}
     if(now<changeAt||!dirty&&(!moving||now-last<1000/30-1))return;
-    if(last&&moving)seconds+=Math.min(.1,(now-last)/1000);
+    // Hold the matching first frame until the still has faded away.
+    if(last&&moving&&now>orbitAfter)seconds+=Math.min(.1,(now-Math.max(last,orbitAfter))/1000);
     last=now;dirty=false;
     const panel=id('planner').getBoundingClientRect();
     const width=innerWidth,height=innerHeight;
@@ -99,7 +104,10 @@ export function summitPreview(land,fx,render){
     const s=portrait(land,sport,jacket,id('hour').valueAsNumber);
     try{
       render(s,{width,height,frameHeight,left,seconds});
-      canvas.classList.add('live');
+      if(!canvas.classList.contains('live')){
+        canvas.classList.add('live');
+        orbitAfter=performance.now()+(reduced.matches?0:360);
+      }
     }catch(e){
       failed=true;canvas.classList.remove('live');console.error(e);
     }

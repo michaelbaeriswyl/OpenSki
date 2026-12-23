@@ -44,6 +44,7 @@ try{
   assert.ok(!await p.isVisible('#map')&&await p.isVisible('#mapToggle'));
   assert.equal(await p.locator('#preview,#previewBar,#drop').count(),0);
   assert.equal(await p.locator('#planner #starts').count(),0);
+  await p.waitForSelector('#mapToggle:enabled');
   assert.equal(await p.innerText('#mapToggle'),'Ride Solo');
   assert.equal(await p.locator('#piste,#runPicker,#places,#routes,#areaRow,#draw,#reset').count(),0);
   assert.equal(await p.textContent('#compass'),'284°');

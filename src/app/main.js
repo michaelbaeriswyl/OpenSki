@@ -9,7 +9,6 @@ import {gamepad} from './gamepad.js';
 import {controllerMenu} from './controller-menu.js';
 import {controls,frameClock} from './controls.js';
 import {touchControls} from './touch.js';
-import {jackets} from '../athletes/outfit.js';
 import {load,LayerError} from '../world/load.js';
 import {relief,miniPistes,compass,planner,selectSport,el} from './map.js';
 import {view} from '../rendering/view.js';
@@ -68,41 +67,34 @@ async function init(){
   }
   hour.oninput=showHour;
   showHour();
-  let jacket='Ember';
-  for(const [name,[color]] of Object.entries(jackets)){
-    const input=document.createElement('input');
-    input.type='radio';input.name='jacket';input.value=name;input.checked=name===jacket;
-    input.title=name;input.setAttribute('aria-label',name);
-    input.style.setProperty('--swatch','#'+color.toString(16).padStart(6,'0'));
-    input.onchange=()=>{jacket=name};
-    el('jackets').append(input);
-  }
   const ride=el('mapToggle'),label=ride.textContent;
+  let jacket=document.querySelector('#jackets :checked').value;
+  el('jackets').onchange=e=>{jacket=e.target.value};
   selectSport();
+  el('planner').inert=false;
   // Let players choose the rider and time before the terrain arrives.
   // Keep these choices across retries and unlock the map only when safe.
-  function progress(done,total){
-    if(ride.disabled)ride.textContent=done===total?'Preparing map…':`Loading mountain · ${done}/${total}`;
-  }
   let land,cache;
   while(!land){
     const requests=new AbortController();
     let slow,restart=false;
+    document.body.dataset.mode='map';
     if(COUNT_RUNS){
       ride.disabled=true;
       ride.setAttribute('aria-live','polite');
-      ride.textContent='Loading mountain…';
-      document.body.dataset.mode='map';
+      ride.setAttribute('aria-busy','true');
+      ride.textContent=label;
       // A slow connection can still finish. Never discard its progress
       // just because a download took longer than expected.
       slow=setTimeout(()=>{
+        ride.removeAttribute('aria-busy');
         ride.textContent='Still loading · Retry';
         ride.disabled=false;
         ride.onclick=()=>{restart=true;requests.abort()};
       },20000);
     }
     try{
-      land=await load(cache,world=>forestFill(world,settings.forestFill),COUNT_RUNS?progress:null,requests);
+      land=await load(cache,world=>forestFill(world,settings.forestFill),requests);
     }catch(e){
       if(!(e instanceof LayerError))throw e;
       clearTimeout(slow);
@@ -183,6 +175,7 @@ async function init(){
   });
   miniPistes(mapImage,land);
   ride.textContent=label;
+  ride.removeAttribute('aria-busy');
   ride.disabled=false;
   ride.removeAttribute('aria-live');
   const miniButton=el('miniButton');
