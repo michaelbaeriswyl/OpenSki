@@ -195,7 +195,7 @@ export function planner(land,canvas,launch){
     const title=el('hint');
     el('runLabel').textContent=sport==='flight'?'Choose your launch':'Choose your start';
     if(orbit){
-      title.textContent=drop.x<640||drop.x>5260||drop.z<730||drop.z>5350?'Your start is outside this view. Tap to move it.':'Drag to turn or tilt. Tap to pick a start.'
+      title.textContent=!inRelief(drop)?'Your start is outside this view. Tap to move it.':'Drag to turn or tilt. Tap to pick a start.'
       return
     }
     title.textContent=hint();
@@ -275,10 +275,8 @@ export function planner(land,canvas,launch){
   views.setAttribute('role','group')
   views.setAttribute('aria-label','Map view')
   views.innerHTML='<button id="show2d" aria-pressed="true">2D</button><button id="show3d" aria-pressed="false">3D</button>'
-  // The perspective view is framed for the Schwarzsee relief and its starts.
-  // Other mountain packs retain their own bounds in the full 2D planner.
   el('runLabel').after(views)
-  views.hidden=mountain.id!=='schwarzsee'
+  views.hidden=!mountain.reliefOverview
   let orbit=null
   function changeView(enabled,closing=false){
     if(enabled===!!orbit)return
@@ -381,12 +379,15 @@ export function planner(land,canvas,launch){
   return {home,openRoute,closeRoute,pan,pickCenter:()=>orbit?orbit.pickCenter():pick(map.getCenter())};
 }
 
-const centerX=2950,centerZ=3040,side=4620,half=side/2
+const [west,north,east,south]=mountain.reliefOverview??full
+const side=east-west,half=side/2,centerX=west+half,centerZ=north+half
+const base=mountain.reliefBase,slab=base+70
+const inRelief=({x,z})=>x>=west&&x<=east&&z>=north&&z<=south
 function makeMountain(world){
  const render=new T.WebGLRenderer({alpha:true,antialias:true})
  render.setPixelRatio(Math.min(devicePixelRatio,2))
  const scene=new T.Scene()
- const height=(x,z)=>730+1.23*(world.height(x,z)-730)
+ const height=(x,z)=>base+1.23*(world.height(x,z)-base)
  const n=330,grid=new T.PlaneGeometry(side,side,n,n).rotateX(-Math.PI/2)
  const pos=grid.attributes.position
  for(let i=0;i<pos.count;i++)pos.setY(i,height(centerX+pos.getX(i),centerZ+pos.getZ(i)))
@@ -394,21 +395,28 @@ function makeMountain(world){
  const canvas=document.createElement('canvas')
  canvas.width=canvas.height=1540
  const pen=canvas.getContext('2d'),image=pen.createImageData(1540,1540)
- // This extent is inside the pack. Index its 6 m canopy and 2 m water grids by row.
- for(let j=0,k=0;j<1540;j++){
-   const z=730+3*j,canopyRow=Math.floor(z/6)*1000,waterRow=(z>>1)*3000
-   for(let i=0;i<1540;i++,k+=4){
-     const x=640+3*i
-     const density=Math.min(1,world.canopy[canopyRow+Math.floor(x/6)]/12)
-     const water=world.water[waterRow+(x>>1)]
-     image.data[k]=water?66:237-density*120
-     image.data[k+1]=water?170:246-density*86
-     image.data[k+2]=water?207:255-density*83
-     image.data[k+3]=255
+ // Pack the palette with the same byte order and rounding as the canvas.
+ const palette=new Uint32Array(257),rgba=new Uint8ClampedArray(palette.buffer)
+ for(let i=0;i<256;i++){
+   const d=Math.min(1,i/12)
+   rgba.set([237-d*120,246-d*86,255-d*83,255],4*i)
+ }
+ rgba.set([66,170,207,255],1024)
+ const pixels=new Uint32Array(image.data.buffer),step=side/canvas.width
+ const ci=new Uint16Array(canvas.width),wi=new Uint16Array(canvas.width)
+ for(let i=0;i<canvas.width;i++){
+   const x=west+step*i
+   ci[i]=Math.floor(x/6)
+   wi[i]=x>>1
+ }
+ for(let j=0,k=0;j<canvas.height;j++){
+   const z=north+step*j,canopyRow=Math.floor(z/6)*1000,waterRow=(z>>1)*3000
+   for(let i=0;i<ci.length;i++){
+     pixels[k++]=palette[world.water[waterRow+wi[i]]?256:world.canopy[canopyRow+ci[i]]]
    }
  }
  pen.putImageData(image,0,0)
- pen.setTransform(1/3,0,0,1/3,-640/3,-730/3)
+ pen.setTransform(1/step,0,0,1/step,-west/step,-north/step)
  pen.lineCap=pen.lineJoin='round'
  function stroke(points,color,width){
    pen.strokeStyle=color;pen.lineWidth=width;pen.beginPath()
@@ -438,7 +446,7 @@ function makeMountain(world){
    for(let j=0;j<n;j++){
      const a=start+j*stride,b=a+stride
      const x=pos.getX(a),z=pos.getZ(a),u=pos.getX(b),v=pos.getZ(b)
-     vs.push(x,pos.getY(a),z,x,800,z,u,pos.getY(b),v,u,pos.getY(b),v,x,800,z,u,800,v)
+     vs.push(x,pos.getY(a),z,x,slab,z,u,pos.getY(b),v,u,pos.getY(b),v,x,slab,z,u,slab,v)
    }
    const wall=new T.BufferGeometry()
    wall.setAttribute('position',new T.Float32BufferAttribute(vs,3))
@@ -500,7 +508,7 @@ nav button:hover,nav button:focus-visible{background:#edf3fa}
 #stage.short .pin span{font-size:10px;padding:3px 5px}
 #stage.short .pin em{display:none}
 </style>
-<div id="stage" aria-label="Schwarzsee 3D terrain and pistes">
+<div id="stage" aria-label="3D terrain and pistes">
   <div id="land">
 </div>
   <nav aria-label="Mountain controls">
@@ -553,7 +561,7 @@ nav button:hover,nav button:focus-visible{background:#edf3fa}
    if(p.x===drop.x&&p.z===drop.z)select(pin)
  }
  if(!current){
-   if(drop.x>=640&&drop.x<=5260&&drop.z>=730&&drop.z<=5350){
+   if(inRelief(drop)){
      custom=place(drop,false);select(custom)
    }
  }
@@ -578,11 +586,11 @@ nav button:hover,nav button:focus-visible{background:#edf3fa}
  }
  function draw(){
    frame=0
-   cam.position.set(Math.sin(yaw)*Math.cos(tilt)*11000,1410+Math.sin(tilt)*11000,Math.cos(yaw)*Math.cos(tilt)*11000)
-   cam.lookAt(0,1410,0);cam.updateMatrixWorld()
+   cam.position.set(Math.sin(yaw)*Math.cos(tilt)*11000,base+680+Math.sin(tilt)*11000,Math.cos(yaw)*Math.cos(tilt)*11000)
+   cam.lookAt(0,base+680,0);cam.updateMatrixWorld()
    const a=cam.matrixWorldInverse.elements
    const rx=half*(Math.abs(a[0])+Math.abs(a[8]))
-   const bottom=800*a[5]+a[13]-half*(Math.abs(a[1])+Math.abs(a[9]))
+   const bottom=slab*a[5]+a[13]-half*(Math.abs(a[1])+Math.abs(a[9]))
    // Pan, zoom and resize leave the projected terrain height unchanged.
    if(lastYaw!==yaw||lastTilt!==tilt){
      lastYaw=yaw;lastTilt=tilt

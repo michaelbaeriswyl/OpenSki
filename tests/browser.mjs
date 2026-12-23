@@ -23,7 +23,7 @@ try{
       window.addEventListener(type,e=>{if(window.dropRelease)e.stopImmediatePropagation()},true);
     }
   });
-  await p.goto(pathToFileURL('.build/openski.html').href+(process.argv.includes('--alpine')?'?look=alpine':''));
+  await p.goto(pathToFileURL('dist/index.html').href);
   await expectMode('map');await shot('start');
   assert.equal(await p.innerText('h1'),'OpenSki');
   await p.getByRole('button',{name:'Build your own',exact:true}).click();
@@ -161,7 +161,7 @@ try{
   }
   await pickOnMap(p,point('Summit'));
   assert.equal(await p.innerText('#elev'),'2,185 m');
-  assert.equal(await p.innerText('#pinName'),'Summit');
+  assert.equal(await p.innerText('#pinName'),'Summit\n'+await p.innerText('#elev'));
   await p.click('#start');await expectMode('ski');await shot('summit');
   await p.setViewportSize({width:1100,height:750});
   await p.waitForFunction(()=>document.querySelector('#mountain').width===1100);
@@ -183,7 +183,7 @@ try{
   await p.keyboard.press('KeyM');await expectMode('paused');
   await p.focus('#backToStart');await p.keyboard.press('Space');await expectMode('map');
   assert.equal(await p.getAttribute('#mapToggle','aria-expanded'),'false');
-  assert.equal(await p.innerText('#pinName'),'Summit');
+  assert.equal(await p.innerText('#pinName'),'Summit\n'+await p.innerText('#elev'));
   await p.click('#mapToggle');await p.click('#show2d');
   await pickOnMap(p,point('Top lift'));
   assert.equal(await p.innerText('#compass'),'284°');
@@ -296,7 +296,7 @@ try{
   await p.tap('#jackets [value=Berry]');
   assert.equal(await p.locator('#jackets input:checked').inputValue(),'Berry');
   await p.tap('#mapToggle');await pickOnMap(p,point('Lake view'),true);await p.tap('#mapBack');
-  assert.equal(await p.innerText('#pinName'),'Lake view');await shot('mobile');
+  assert.equal(await p.innerText('#pinName'),'Lake view\n'+await p.innerText('#elev'));await shot('mobile');
   await p.tap('#mapToggle');await p.tap('#start');
   assert.equal(await p.inputValue('#hour'),'12');
   await expectMode('ski');
@@ -333,7 +333,7 @@ try{
   assert.ok(await p.locator('#result').evaluate(el=>el.scrollWidth===el.clientWidth));
   await p.tap('#backToStart');await expectMode('map');
   assert.equal(await p.getAttribute('#mapToggle','aria-expanded'),'false');
-  assert.equal(await p.innerText('#pinName'),'Lake view');
+  assert.equal(await p.innerText('#pinName'),'Lake view\n'+await p.innerText('#elev'));
   await p.tap('#mapToggle');await p.tap('#start');await expectMode('ski');
   await p.tap('#pause');await p.tap('#resume');
   await p.tap('#miniButton');await expectMode('route');

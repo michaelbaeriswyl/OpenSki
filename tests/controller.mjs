@@ -50,7 +50,7 @@ try{
     if(parseInt(document.querySelector('#length').textContent)>=30)
       return parseInt(document.querySelector('#down').textContent);
   })).jsonValue();
-  await page.goto(pathToFileURL('.build/openski.html').href);
+  await page.goto(pathToFileURL('dist/index.html').href);
   // Software WebGL can take longer to compile the first scene on a hosted runner.
   // Keep the shorter input timeout for the actual controller interactions.
   await page.locator('#mountain.live').waitFor({timeout:90000});

@@ -11,6 +11,8 @@
   ],
   "sizeMetres": 6000,
   "overview": [900,1780,5120,5000],
+  "reliefOverview": [640,730,5260,5350],
+  "reliefBase": 730,
   "compactOverview": [1120,2000,5420,4660],
   "starts": [
     {

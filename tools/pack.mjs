@@ -69,10 +69,15 @@ function metadata(pack,id){
     text(start.name,'start name');
   }
   check(new Set(pack.starts.map(s=>s.name)).size===pack.starts.length,'duplicate start name');
-  for(const key of ['overview','compactOverview'])if(pack[key]!==undefined){
+  for(const key of ['overview','compactOverview','reliefOverview'])if(pack[key]!==undefined){
     tuple(pack[key],4,key);
     const [l,t,r,b]=pack[key];
     check(pack[key].every(coordinate)&&l<r&&t<b,'invalid map extent');
+  }
+  if(pack.reliefOverview){
+    const [l,t,r,b]=pack.reliefOverview;
+    check(r-l===b-t&&r-l>=3,'3D map requires square bounds');
+    check(Number.isFinite(pack.reliefBase),'missing relief base elevation');
   }
   spawn(pack.summit,'summit');
   for(const label of list(pack.labels,'labels')){
