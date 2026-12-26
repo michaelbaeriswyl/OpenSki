@@ -6,9 +6,11 @@ import { grace } from '../src/race/rules.js';
 import { Race } from './race.js';
 
 const runs = courses(pistes.runs, routes);
-const send = (socket, data) => {
-  if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(data));
-};
+
+// At 10 frames/sec and a ping every 3 seconds, two intervals of frames
+// can be awaiting confirmation. Reserve space for controls beyond that.
+const frameLimit = 90, messageLimit = 128;
+const joinWindow = 5000, receiptWindow = 18000;
 
 // A room lasts for one play session. No identities or position history
 // survive a server restart. Keep a timer only while connections exist.
@@ -36,7 +38,9 @@ export class RaceRoom extends DurableObject {
     if (!this.race || this.clients.size >= 12) {
       socket.close(4001, this.race ? 'Race full' : 'Invite expired');
     } else {
-      const peer = { host, exclude: request.headers.has('X-No-Counts'), seen: Date.now(), budget: 25 };
+      const now = Date.now();
+      const peer = { host, exclude: request.headers.has('X-No-Counts'), seen: now, budget: 25,
+        deadline: now + joinWindow, pending: 0 };
       this.clients.set(socket, peer);
       socket.addEventListener('message', e => this.message(socket, peer, e.data));
       socket.addEventListener('close', () => this.drop(socket));
@@ -46,20 +50,33 @@ export class RaceRoom extends DurableObject {
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
+  send(socket, peer, data) {
+    if (socket.readyState === WebSocket.OPEN && peer.pending < messageLimit) {
+      try {
+        socket.send(typeof data === 'string' ? data : JSON.stringify(data));
+        peer.pending++;
+        return true;
+      } catch { /* A closed connection must not interrupt the other riders. */ }
+    }
+    this.drop(socket);
+    return false;
+  }
+
   message(socket, peer, data) {
     if (!this.clients.has(socket)) return;
     const now = Date.now(), race = this.race;
+    if (now >= peer.deadline) return this.drop(socket);
     peer.budget = Math.min(25, peer.budget + (now - peer.seen) * .02) - 1;
     peer.seen = now;
     if (peer.budget < 0 || typeof data !== 'string' || data.length > 512)
-      return socket.close(4001, 'Connection closed');
+      return this.drop(socket, false, 'Connection closed');
     let m;
-    try { m = JSON.parse(data); } catch { return socket.close(4001, 'Invalid message'); }
+    try { m = JSON.parse(data); } catch { return this.drop(socket, false, 'Invalid message'); }
     if (!m || typeof m.type !== 'string') return;
     if (!peer.player) {
       if (m.type !== 'join') return;
       const p = race.join(m, peer.host, now);
-      if (typeof p === 'string') return socket.close(4001, p);
+      if (typeof p === 'string') return this.drop(socket, false, p);
       // A mobile connection can go half-open during a network switch.
       // Retire it before handing control to the reconnected tab.
       for (const [old, other] of this.clients) {
@@ -68,14 +85,29 @@ export class RaceRoom extends DurableObject {
         old.close(4001, 'Seat recovered');
       }
       peer.player = p;
-      p.counted = !peer.exclude && m.count === true;
+      peer.deadline = now + receiptWindow;
+      p.counted = p.counted !== false && !peer.exclude && m.count === true;
       if (!m.resume && p.counted) this.count(peer.host ? 'rooms' : 'joins');
-      send(socket, { type: 'seat', id: p.id, resume: p.secret, room: this.name, now });
+      if (!this.send(socket, peer, { type: 'seat', id: p.id, resume: p.secret, room: this.name, now })) return;
       this.publish();
       return;
     }
     const p = peer.player;
-    if (m.type === 'ping') return send(socket, { type: 'pong', stamp: m.stamp, now });
+    if (m.type === 'exclude') { p.counted = false; return; }
+    if (m.type === 'ping') {
+      // WebSocket delivery is ordered. An echo confirms only the messages
+      // through the first pong carrying this receipt, never subsequent sends.
+      if (peer.receipt && m.receipt === peer.receipt) {
+        peer.pending -= peer.checkpoint;
+        peer.deadline = now + receiptWindow;
+        peer.receipt = null;
+      }
+      if (!peer.receipt) {
+        peer.receipt = crypto.randomUUID();
+        peer.checkpoint = peer.pending + 1;
+      }
+      return this.send(socket, peer, { type: 'pong', stamp: m.stamp, now, receipt: peer.receipt });
+    }
     if (m.type === 'leave') return this.drop(socket, true);
     if (m.type === 'ack' && m.generation === peer.reset) peer.reset = null;
     if (m.type === 'move' || m.type === 'recover') {
@@ -84,7 +116,7 @@ export class RaceRoom extends DurableObject {
       const reset = m.type === 'recover' ? race.reset(p, now) : race.move(p, m, now);
       if (reset) {
         peer.reset = crypto.randomUUID();
-        send(socket, { type: 'reset', pose: reset, generation: peer.reset });
+        this.send(socket, peer, { type: 'reset', pose: reset, generation: peer.reset });
       }
       if (race.phase === 'results' || p.time != null && !peer.finished) {
         if (p.time != null && p.counted) this.count('finishes');
@@ -110,17 +142,23 @@ export class RaceRoom extends DurableObject {
     }
     for (const [socket, peer] of this.clients) {
       if (!peer.player) continue;
+      if (!this.race.players.includes(peer.player)) {
+        this.clients.delete(socket);
+        socket.close(4001, 'Removed by host');
+        continue;
+      }
       if (state.phase === 'lobby') { peer.finished = false; peer.reset = null; }
       const invite = peer.player.host ? { code: this.race.code, compact: this.race.compact } : {};
-      send(socket, { ...state, now: Date.now(), ...invite });
+      // A failed send drops the peer and publishes a new snapshot.
+      if (!this.send(socket, peer, { ...state, now: Date.now(), ...invite })) return;
     }
   }
 
-  drop(socket, leave = false) {
+  drop(socket, leave = false, reason) {
     const peer = this.clients.get(socket);
     if (!peer) return;
     this.clients.delete(socket);
-    socket.close(1000);
+    socket.close(reason ? 4001 : 1000, reason);
     if (!peer.player) return;
     if (leave) this.race.leave(peer.player, Date.now());
     else peer.player.until = Date.now() + grace;
@@ -139,7 +177,7 @@ export class RaceRoom extends DurableObject {
         return;
       }
       for (const [socket, peer] of this.clients) {
-        if (now - peer.seen > (peer.player ? 18000 : 5000)) this.drop(socket);
+        if (now >= peer.deadline) this.drop(socket);
       }
       const changed = race.players.some(p => p.until && p.until <= now);
       const phase = race.phase;
@@ -151,7 +189,9 @@ export class RaceRoom extends DurableObject {
             +p.pose.heading.toFixed(3), +p.pose.air.toFixed(2), +p.pose.v.toFixed(1), +p.pose.edge.toFixed(2),
             p.stamp - race.go, +(p.pose.tuck ?? 0).toFixed(2), +(p.pose.pole ?? 0).toFixed(2),
             +(p.pose.stroke ?? 0).toFixed(2), +(p.pose.brake ?? 0).toFixed(2)]) };
-        for (const [socket, peer] of this.clients) if (peer.player) send(socket, frame);
+        const raw = JSON.stringify(frame);
+        for (const [socket, peer] of this.clients)
+          if (peer.player && peer.pending < frameLimit) this.send(socket, peer, raw);
       }
       if (this.clients.size || race.players.some(p => p.until && p.until < Infinity)) this.schedule();
       else this.race = null;

@@ -18,7 +18,7 @@ import {startFlight,stepFlight} from '../physics/flight.js';
 import {start} from '../physics/physics.js';
 import {stepRun} from '../physics/run.js';
 import {sound} from './sound.js';
-import {count} from './count.js';
+import {count,setupCounts} from './count.js';
 
 function timeLabel(hour){
   const minutes=Math.round(hour*60);
@@ -47,6 +47,7 @@ function retryDownload(){
 }
 async function init(){
   const about=el('credits');
+  if(COUNT_RUNS)setupCounts(el('excludeCounts'));
   function showAbout(build=false){
     const creator=el('creator');
     for(const panel of about.querySelectorAll('details'))panel.open=build&&panel===creator;
@@ -72,8 +73,7 @@ async function init(){
   let jacket=document.querySelector('#jackets :checked').value;
   el('jackets').onchange=e=>{jacket=e.target.value};
   selectSport();
-  const friends=RACE_ROUTES&&location.protocol!=='file:'&&
-    !['openski.dev','www.openski.dev'].includes(location.hostname)?raceAction(ride):null;
+  const friends=RACE_ROUTES&&['https:','http:'].includes(location.protocol)?raceAction(ride):null;
   el('planner').inert=false;
   // Let players choose the rider and time before the terrain arrives.
   // Keep these choices across retries and unlock the map only when safe.

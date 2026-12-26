@@ -17,6 +17,8 @@ const expected = ['index.html','about.html','play.html','site.css','site.js','_h
 assert.deepEqual(readdirSync(dir,{recursive:true}).sort(), expected.sort());
 assert.ok(readFileSync(dir+'play.html').equals(readFileSync('pages-dist/index.html')));
 const game = readFileSync(dir+'play.html','utf8');
+const multiplayer = process.argv.includes('--multiplayer');
+assert.equal(game.includes('/_race/'), multiplayer);
 let total = Buffer.byteLength(game);
 for (const layer of ['spruce','fabric','structures','lighting','height','horizon','trees','water']) {
   const bytes = readFileSync(dir+'media/'+layer+'.bin');
@@ -192,7 +194,7 @@ try {
     await page.click('[data-sport='+sport+']');
     assert.equal(await page.getAttribute('[data-sport='+sport+']','aria-pressed'),'true');
     assert.equal(await page.getByRole('button',{name:'Ride with Friends',exact:true}).isVisible(),
-      sport === 'ski' || sport === 'board');
+      multiplayer && (sport === 'ski' || sport === 'board'));
     await page.getByRole('button',{name:'Ride Solo',exact:true}).click();
     await page.click('#start');
     await page.waitForSelector('body[data-mode=ski] #pause');

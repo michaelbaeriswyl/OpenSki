@@ -1,4 +1,4 @@
-import { allowsCounts } from '../app/count.js';
+import { allowsCounts, watchCounts } from '../app/count.js';
 import { grace } from './rules.js';
 
 // Credentials live in this tab. Only the invitation goes into a link.
@@ -21,7 +21,17 @@ export function connect(request, events) {
     socket.send(JSON.stringify(message));
     return true;
   }
+  // Withdrawing applies to this seat through reconnects and rematches.
+  // A later opt-in takes effect on a new seat only.
+  let excluded = false, receipt;
+  const stopWatching = watchCounts(() => {
+    if (!excluded && !allowsCounts()) {
+      excluded = true;
+      send({ type: 'exclude' });
+    }
+  });
   function close() {
+    stopWatching();
     closed = true;
     clearTimeout(timeout);
     clearTimeout(retry);
@@ -32,11 +42,13 @@ export function connect(request, events) {
   function open() {
     const url = new URL('/_race/' + (seat?.room ?? request.room ?? 'new'), location.origin);
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+    receipt = undefined;
     socket = new WebSocket(url);
     lastPong = performance.now();
     timeout = setTimeout(disconnected, 8000);
     socket.onopen = () => {
-      send({ type: 'join', ...(seat ? { resume: seat.resume } : request), count: allowsCounts() });
+      excluded ||= !allowsCounts();
+      send({ type: 'join', ...(seat ? { resume: seat.resume } : request), count: !excluded });
       send({ type: 'ping', stamp: performance.now() });
     };
     socket.onmessage = e => {
@@ -50,6 +62,7 @@ export function connect(request, events) {
         offset = data.now - received;
         seat = data;
       } else if (data.type === 'pong') {
+        receipt = data.receipt;
         lastPong = received;
         const rtt = received - data.stamp;
         if (rtt < best) {
@@ -81,7 +94,7 @@ export function connect(request, events) {
     // Incoming race frames alone cannot prove our messages reach the room.
     if (!socket) return;
     if (performance.now() - lastPong > 10000) disconnected();
-    else send({ type: 'ping', stamp: performance.now() });
+    else send({ type: 'ping', stamp: performance.now(), receipt });
   }, 3000);
   open();
   return { send, close, now };

@@ -40,8 +40,18 @@ function classify(event) {
   return body;
 }
 
+// Storage events only reach other documents. Notify the current page too.
+const preference = 'openski-counts-change';
+export function watchCounts(sync) {
+  const events = ['storage', 'pageshow', preference];
+  for (const event of events) globalThis.addEventListener?.(event, sync);
+  return () => {
+    for (const event of events) globalThis.removeEventListener?.(event, sync);
+  };
+}
+
 export function setupCounts(box) {
-  if (location.protocol !== 'https:') return;
+  if (location.protocol !== 'https:') return () => {};
   box.parentElement.hidden = false;
   function unavailable() {
     skipPage = true;
@@ -57,9 +67,8 @@ export function setupCounts(box) {
     catch { unavailable() }
   }
   sync();
-  window.addEventListener('storage', sync);
-  window.addEventListener('pageshow', sync);
-  box.addEventListener('change', () => {
+  const stop = watchCounts(sync);
+  function change() {
     try {
       if (box.checked) localStorage.setItem(exclude, '1');
       else localStorage.removeItem(exclude);
@@ -67,7 +76,13 @@ export function setupCounts(box) {
     } catch { unavailable() }
     tab = {};
     try { sessionStorage.removeItem(tabKey) } catch {}
-  });
+    globalThis.dispatchEvent(new Event(preference));
+  }
+  box.addEventListener('change', change);
+  return () => {
+    stop();
+    box.removeEventListener('change', change);
+  };
 }
 
 export function allowsCounts() {

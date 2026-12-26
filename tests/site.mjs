@@ -7,6 +7,11 @@ import {chromium} from 'playwright';
 // Keep the hosted check small. Full graphics comparisons run separately
 // on a reference GPU. The packaged page must also run without a server.
 const pages=process.argv.includes('--pages');
+const multiplayer=process.argv.includes('--multiplayer');
+assert.ok(!multiplayer||pages);
+const game=readFileSync(pages?'pages-dist/index.html':'dist/index.html','utf8');
+for(const marker of ['/_race/','Ride with Friends','.raceActions'])
+  assert.equal(game.includes(marker),multiplayer,marker);
 const browser=await chromium.launch({channel:'chromium',args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 try{
   const page=await browser.newPage({offline:true,reducedMotion:'reduce',viewport:{width:800,height:580}});
@@ -48,8 +53,9 @@ try{
     assert.equal(await page.getAttribute('#mapToggle','aria-busy'),'true');
     assert.ok(await page.isDisabled('#mapToggle'));
     const friends=page.getByRole('button',{name:'Ride with Friends'});
-    assert.ok(await friends.isVisible()&&await friends.isDisabled());
-    const firstActions=await friends.boundingBox();
+    assert.equal(await friends.count(),multiplayer?1:0);
+    if(multiplayer)assert.ok(await friends.isVisible()&&await friends.isDisabled());
+    const firstActions=multiplayer?await friends.boundingBox():null;
     assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundImage.includes('url(')),false);
     assert.ok(await page.isHidden('#mountain'));
     const firstMenu=await page.locator('#planner').boundingBox();
@@ -70,8 +76,10 @@ try{
     }
     await page.waitForSelector('#mapToggle:enabled');
     assert.equal(await page.getAttribute('#mapToggle','aria-busy'),null);
-    assert.ok(await friends.isEnabled());
-    assert.deepEqual(await friends.boundingBox(),firstActions,'race button moved during loading');
+    if(multiplayer){
+      assert.ok(await friends.isEnabled());
+      assert.deepEqual(await friends.boundingBox(),firstActions,'race button moved during loading');
+    }
     assert.deepEqual(await page.locator('#planner').boundingBox(),firstMenu,'menu moved during loading');
     assert.equal(await page.getAttribute('[data-sport=board]','aria-pressed'),'true');
     assert.equal(await page.inputValue('#jackets input:checked'),'Lagoon');
@@ -87,6 +95,7 @@ try{
   const policy=await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
   assert.match(policy,/default-src 'none'; script-src 'sha256-[A-Za-z0-9+/]+=*';/);
   await page.locator('#mountain.live').waitFor();
+  assert.equal(await page.getByRole('button',{name:'Ride with Friends'}).count(),multiplayer?1:0);
   assert.equal(await page.innerText('h1'),'OpenSki');
   const pack=readPack(await page.locator('meta[name=openski-mountain]').getAttribute('content'));
   assert.equal(await page.textContent('.region strong'),[pack.name,pack.country].filter(Boolean).join(', '));

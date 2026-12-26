@@ -87,6 +87,54 @@ for (const bad of [hash + '.', hash.slice(0, -1), hash.slice(1), link().replace(
   assert.equal(await parseInvite(bad), undefined);
 }
 
+// Host controls apply only in the lobby. Revoking a link leaves current seats intact.
+{
+  const code = raceKey(), room = new Race(runs, 0, code);
+  const hostSeat = room.join(host, true, 0);
+  const sam = room.join({ code }, false, 1);
+  const kim = room.join({ code }, false, 1);
+  const remove = { type: 'remove', rider: sam.rider, round: 0 };
+  const revoke = { type: 'revoke', round: 0 };
+  const renew = { type: 'renew', round: 0 };
+  assert.equal(room.snapshot().players[1].rider, sam.rider);
+  for (const action of [remove, revoke]) {
+    assert(!room.action(kim, action, 2));
+    assert(!room.action(hostSeat, { ...action, round: 1 }, 2));
+  }
+  for (const rider of [hostSeat.rider, 999, undefined]) {
+    assert(!room.action(hostSeat, { ...remove, rider }, 2));
+  }
+  assert.equal(room.code, code);
+  assert(room.action(hostSeat, revoke, 3));
+  assert.equal(room.join({ code }, false, 4), 'Invite expired');
+  assert.equal(room.join({ code: null }, false, 4), 'Invite expired');
+  assert.equal(room.join({ resume: kim.secret }, false, 4), kim);
+  assert(!room.action(kim, renew, 4));
+  assert(room.action(hostSeat, renew, 5));
+  assert.notEqual(room.code, code);
+  assert.equal(room.compact, false);
+  assert.equal(room.expires, 5 + inviteLife);
+  const second = room.code;
+  assert.equal(room.join({ code }, false, 6), 'Invite expired');
+  assert(room.action(hostSeat, remove, 7));
+  assert.deepEqual(room.players, [hostSeat, kim]);
+  assert.equal(room.join({ resume: sam.secret }, false, 8), 'Seat expired');
+  assert.equal(room.join({ code: second }, false, 8), 'Invite expired');
+  assert(!room.action(sam, { type: 'ready', ready: true, round: 0 }, 8));
+  assert(room.action(hostSeat, renew, 9));
+  const next = room.join({ code: room.code, color: sam.id }, false, 10);
+  assert.equal(next.id, sam.id);
+  assert(!room.action(hostSeat, remove, 11), 'Old removal must not affect a new rider');
+  next.until = 12 + grace;
+  assert(room.action(hostSeat, { ...remove, rider: next.rider }, 12));
+  assert.equal(room.join({ resume: next.secret }, false, 13), 'Seat expired');
+  assert(room.action(hostSeat, renew, 14));
+  for (const p of room.players) room.action(p, { type: 'ready', ready: true, round: 0 }, 15);
+  assert(room.action(hostSeat, startRace, 16));
+  assert(!room.action(hostSeat, { ...remove, rider: kim.rider }, 17));
+  assert(!room.action(hostSeat, revoke, 17));
+}
+
 // Take a shortcut at 20 m/s, rejoin much farther down and cross the stripe.
 // The server still rejects a teleport and recovers a missed finish.
 for (const [route, course] of runs.entries()) {

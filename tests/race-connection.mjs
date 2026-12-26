@@ -78,3 +78,48 @@ test('live incoming frames cannot mask a stalled outgoing connection', t => {
   }
   assert.equal(events.at(-1), 'reconnecting');
 });
+
+test('heartbeat confirms the latest delivery only on the current socket', t => {
+  const { sockets, advance } = race(t);
+  const first = sockets[0];
+  first.receive({ type: 'pong', stamp: 0, receipt: 'one' });
+  advance(3000);
+  assert.equal(first.sent.at(-1).receipt, 'one');
+  first.onclose();
+  advance(650);
+  sockets[1].open();
+  advance(3000);
+  assert.equal(sockets[1].sent.at(-1).type, 'ping');
+  assert.equal(sockets[1].sent.at(-1).receipt, undefined);
+});
+
+test('an opt-out from a second tab follows the rider through a reconnect', t => {
+  const page = new EventTarget();
+  const storage = new Map();
+  const patch = {
+    addEventListener: page.addEventListener.bind(page),
+    removeEventListener: page.removeEventListener.bind(page),
+    localStorage: { getItem: key => storage.get(key) },
+    navigator: { onLine: true }
+  };
+  for (const [name, value] of Object.entries(patch)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, name, original);
+      else delete globalThis[name];
+    });
+  }
+  const { sockets, advance } = race(t);
+  const first = sockets[0];
+  assert.equal(first.sent[0].count, true);
+  storage.set('openski.exclude', '1');
+  page.dispatchEvent(new Event('storage'));
+  page.dispatchEvent(new Event('pageshow'));
+  assert.deepEqual(first.sent.slice(2), [{ type: 'exclude' }]);
+  storage.clear();
+  first.onclose();
+  advance(650);
+  sockets[1].open();
+  assert.equal(sockets[1].sent[0].count, false);
+});

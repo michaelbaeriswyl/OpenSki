@@ -11,7 +11,7 @@
   background:#fffbf7f7;color:#222b44;border:1px solid #ffffffba;border-radius:24px;
   box-shadow:0 14px 44px #14294936;overscroll-behavior:contain}
 #race::backdrop{background:#15243c17}
-#race h2{margin:0 32px 6px 0;font-size:26px;letter-spacing:-1px;line-height:1.15}
+#race h2{margin:0 32px 6px 0;font-size:26px;letter-spacing:-1px;line-height:1.15;overflow-wrap:anywhere}
 #race p{color:#585c70;font-size:14px;line-height:1.4}
 #race button{border-radius:12px;min-height:44px}
 #race>button:first-child{position:absolute;right:17px;top:17px;min-height:36px;width:36px;
@@ -47,6 +47,12 @@
 #race li b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #race small,#race li span{font-size:13px;font-weight:500;color:#626376}
 #race .riders span{grid-column:2}
+#race .manageRiders{gap:6px}
+#race .manageRiders li{grid-template-columns:auto minmax(0,1fr) auto}
+#race .manageRiders button{color:#a3371c}
+#race .raceCounts{justify-content:flex-start;font-size:14px;cursor:pointer;min-height:44px}
+#race .raceCounts input{accent-color:var(--red);width:18px;height:18px;flex:none}
+#race .raceCounts[hidden],#race .raceBody:has(.raceCounts[hidden]){display:none}
 #race .standings li{grid-template-columns:16px auto minmax(0,1fr) auto;font-variant-numeric:tabular-nums}
 #race .standings+.coursePicker{margin-top:18px}
 #race .ready{color:#20715d}
@@ -91,6 +97,8 @@ body[data-mode=waiting] #mountain{display:block}
   .coursePicker small{align-self:start}
 }
 @media(max-height:600px){
+  #race:has(.manageRiders){padding:16px}
+  #race .manageRiders{max-height:max(94px,100dvh - 214px);overflow:auto;padding:3px}
   #race .coursePicker canvas{width:44px;height:32px}
   #race .raceBody,.raceActions,#race .riderField:not(:first-child){margin-top:10px}
   #race .coursePicker label{min-height:44px;row-gap:0;padding-block:4px}

@@ -1,9 +1,10 @@
 import { jackets } from '../athletes/outfit.js';
+import { setupCounts } from '../app/count.js';
 import { mountain, pisteLayer } from '../world/region.js';
 import { courses, pointAt } from './course.js';
 import { colors } from '../world/pistes.js';
 import { riderMotion } from './motion.js';
-import { finishWindow, inviteHash, parseInvite, rank } from './rules.js';
+import { finishWindow, inviteHash, parseInvite, rank, validKey } from './rules.js';
 import { connect } from './connection.js';
 
 const el = id => document.getElementById(id);
@@ -103,6 +104,7 @@ export function raceMenu(game, routeIds, relief, raceButton) {
   note.setAttribute('role', 'status');
   dialog.id = 'race';
   title.id = 'raceTitle';
+  info.id = 'raceInfo';
   dialog.setAttribute('aria-labelledby', 'raceTitle');
   const cancel = button('×', () => dismiss());
   cancel.setAttribute('aria-label', 'Close');
@@ -117,7 +119,7 @@ export function raceMenu(game, routeIds, relief, raceButton) {
   new ResizeObserver(game.invalidate).observe(dialog);
 
   let link, seat, room, self, active, seq = 0, next = 0, disconnected = false;
-  let finishTimer;
+  let finishTimer, stopCounts, managing;
   let selected = 0, name = '', running = false;
   const send = (type, extra) => link?.send({ type, round: room.round, ...extra });
   raceButton.onclick = () => setup();
@@ -125,6 +127,8 @@ export function raceMenu(game, routeIds, relief, raceButton) {
 
   function show(heading, subhead, content, buttons) {
     clearInterval(finishTimer);
+    stopCounts?.();
+    stopCounts = null;
     title.textContent = heading;
     info.textContent = subhead;
     body.replaceChildren(...content);
@@ -135,6 +139,9 @@ export function raceMenu(game, routeIds, relief, raceButton) {
   }
   function hide() {
     clearInterval(finishTimer);
+    stopCounts?.();
+    stopCounts = null;
+    managing = null;
     dialog.close();
     document.body.classList.remove('raceOpen');
   }
@@ -155,6 +162,7 @@ export function raceMenu(game, routeIds, relief, raceButton) {
     game.home();
   }
   function dismiss() {
+    if (managing) return managing === 'menu' ? lobby() : manage();
     if (active && !disconnected && room.phase === 'running' && self.time == null) hide();
     else exit();
   }
@@ -205,7 +213,8 @@ export function raceMenu(game, routeIds, relief, raceButton) {
   }
 
   async function share() {
-    const url = location.origin + location.pathname + inviteHash(seat.room, room.code, room.compact);
+    const code = room.code;
+    const url = location.origin + location.pathname + inviteHash(seat.room, code, room.compact);
     const expiry = new Date(Date.now() + room.expires - link.now()).toLocaleTimeString([], {
       hour: '2-digit', minute: '2-digit', timeZoneName: 'short'
     });
@@ -218,9 +227,10 @@ export function raceMenu(game, routeIds, relief, raceButton) {
         return;
       }
       await navigator.clipboard.writeText(message);
+      if (room?.code !== code || managing) return;
       note.textContent = 'Link copied · Valid until ' + expiry;
     } catch (err) {
-      if (err.name === 'AbortError') return;
+      if (err.name === 'AbortError' || room?.code !== code || managing) return;
       const field = node('textarea');
       field.value = message;
       field.readOnly = true;
@@ -243,7 +253,54 @@ export function raceMenu(game, routeIds, relief, raceButton) {
     return grid;
   }
   let expiresTimer;
+  function manage(target = 'menu') {
+    clearTimeout(expiresTimer);
+    const rider = room.players.find(p => p.rider === target && !p.host);
+    const valid = room.code && room.expires > link.now();
+    if (rider || target === 'link' && valid) {
+      // Other riders can change readiness while the host is confirming.
+      if (managing === target) return;
+      managing = target;
+      const back = button('Cancel', () => manage(), true);
+      back.setAttribute('aria-describedby', 'raceTitle raceInfo');
+      const confirm = button(rider ? 'Remove' : 'Revoke link', () => {
+        confirm.disabled = true;
+        if (rider) send('remove', { rider: rider.rider });
+        else send('revoke');
+      });
+      show(rider ? 'Remove ' + rider.name + '?' : 'Revoke invite link?',
+        rider ? 'They’ll lose their place. The current invite link will stop working for everyone.' :
+          'The link will stop working. Riders already here keep their places.', [], [back, confirm]);
+      back.focus();
+      return;
+    }
+    const focus = document.activeElement?.id;
+    const scroll = body.querySelector('.manageRiders')?.scrollTop;
+    managing = 'menu';
+    const grid = node('ul', '', 'manageRiders');
+    for (const p of room.players) {
+      if (p.host) continue;
+      const row = node('li');
+      const remove = button('Remove', () => manage(p.rider));
+      remove.id = 'remove-' + p.rider;
+      remove.setAttribute('aria-label', 'Remove ' + p.name);
+      row.append(dot(p.id), node('b', p.name), remove);
+      grid.append(row);
+    }
+    const done = button('Done', lobby, true);
+    done.setAttribute('aria-describedby', 'raceTitle raceInfo');
+    const invite = button(valid ? 'Revoke link' : 'New link', () => valid ? manage('link') : send('renew'));
+    invite.id = 'manageInvite';
+    invite.setAttribute('aria-describedby', 'raceInfo');
+    show('Manage race', valid ? 'Invite link active' : 'No active invite link',
+      grid.childElementCount ? [grid] : [], [done, invite]);
+    if (valid) expiresTimer = setTimeout(() => manage(), room.expires - link.now());
+    if (scroll) grid.scrollTop = scroll;
+    (el(focus) || done).focus();
+  }
   function lobby() {
+    const returning = managing;
+    managing = null;
     clearTimeout(expiresTimer);
     const n = room.players.length;
     const ready = room.players.filter(p => p.ready && !p.offline).length;
@@ -256,16 +313,18 @@ export function raceMenu(game, routeIds, relief, raceButton) {
       buttons.push(start);
     }
     if (self.host && n < 8) {
-      const invite = button('Invite', () => {
-        if (link.now() >= room.expires) send('renew');
+      const invite = button(room.code && link.now() < room.expires ? 'Invite' : 'New link', () => {
+        if (!room.code || link.now() >= room.expires) send('renew');
         else share();
       });
       invite.id = 'invite';
       buttons.push(invite);
     }
+    if (self.host) buttons.push(button('Manage', () => manage()));
     show(coursesById[room.route].name, mountain.name + ' · ' + sportName(room.sport) +
       ' · ' + ready + ' of ' + n + ' ready', [list()], buttons);
-    if (el('invite')) {
+    if (returning) buttons.at(-1).focus();
+    if (el('invite') && room.code) {
       const invite = el('invite');
       expiresTimer = setTimeout(() => { invite.textContent = 'New link'; }, Math.max(0, room.expires - link.now()));
     }
@@ -288,6 +347,8 @@ export function raceMenu(game, routeIds, relief, raceButton) {
   }
   function reconnecting() {
     disconnected = true;
+    clearTimeout(expiresTimer);
+    managing = null;
     game.freeze();
     show('Reconnecting…', 'Saving your place for 15 seconds.', [], [button('Leave', exit)]);
   }
@@ -329,7 +390,8 @@ export function raceMenu(game, routeIds, relief, raceButton) {
         game.home();
       }
       selected = room.route;
-      lobby();
+      if (managing && self.host) manage(managing);
+      else lobby();
     } else {
       if (active) active.players = room.players;
       if (room.phase === 'results' || self.time != null) {
@@ -351,7 +413,12 @@ export function raceMenu(game, routeIds, relief, raceButton) {
   }
   function pause() {
     if (!active || disconnected || room.phase !== 'running' || self.time != null) return;
-    show('Leave race?', 'The clock keeps running.', [], [button('Keep racing', hide, true), button('Leave', exit)]);
+    const label = node('label', '', 'raceCounts'), box = node('input');
+    label.hidden = true;
+    box.type = 'checkbox';
+    label.append(box, 'Exclude this browser from counts');
+    show('Leave race?', 'The clock keeps running.', [label], [button('Keep racing', hide, true), button('Leave', exit)]);
+    stopCounts = setupCounts(box);
     game.release();
   }
   function tick(s, clock) {
@@ -398,8 +465,9 @@ export function raceMenu(game, routeIds, relief, raceButton) {
       ctx.stroke();
     }
   }
-  if (location.hash) {
-    const hash = location.hash;
+  // Other page fragments must not open a race dialog over the solo menu.
+  const hash = location.hash;
+  if (hash.startsWith('#race=') || validKey(hash.slice(1).split('.', 1)[0])) {
     history.replaceState(null, '', location.pathname + location.search);
     parseInvite(hash).then(match => {
       if (match) setup(match);

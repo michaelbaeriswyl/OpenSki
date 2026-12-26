@@ -3,12 +3,14 @@ import { raceKey, roomForInvite, validKey } from '../src/race/rules.js';
 export { DailyCounts } from './counts.js';
 export { RaceRoom } from './room.js';
 
-const reject = status => new Response(null, { status });
+const reject = status => new Response(null, { status, headers: { 'Cache-Control': 'no-store' } });
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/_race/')) return counts.fetch(request, env);
+    if (env.MULTIPLAYER !== 'true') return reject(404);
+    if (!env.RACES || !env.RACE_LIMIT || !env.RACE_CREATE_LIMIT) return reject(503);
     if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
       return reject(426);
     if (request.headers.get('Origin') !== url.origin || url.search) return reject(403);
@@ -16,8 +18,14 @@ export default {
     const create = key === 'new';
     if (!create && !validKey(key)) return reject(404);
     const address = request.headers.get('CF-Connecting-IP') || 'local';
-    const limit = await env.RACE_LIMIT.limit({ key: (create ? 'host:' : 'join:') + address });
-    if (!limit.success) return reject(429);
+    try {
+      const limit = await env.RACE_LIMIT.limit({ key: (create ? 'host:' : 'join:') + address });
+      if (!limit.success) return reject(429);
+      // Reserve room capacity before allocating an object. Guests can still join.
+      if (create && !(await env.RACE_CREATE_LIMIT.limit({ key: 'rooms' })).success) return reject(429);
+    } catch {
+      return reject(503);
+    }
     const code = create ? raceKey() : null;
     const room = create ? await roomForInvite(code) : key;
     const id = env.RACES.idFromName(room);

@@ -15,6 +15,7 @@ export class Race {
     this.routes = routes;
     this.created = now;
     this.players = [];
+    this.nextRider = 1;
     this.round = 0;
     this.phase = 'lobby';
     this.invite(now, firstCode);
@@ -42,13 +43,14 @@ export class Race {
       this.sport = message.sport;
       this.hour = message.hour;
     } else {
-      if (!this.players.length || message.code !== this.code || now >= this.expires) return 'Invite expired';
+      if (!this.players.length || !this.code || message.code !== this.code || now >= this.expires) return 'Invite expired';
       if (this.phase !== 'lobby') return 'Race already started';
       if (this.players.length >= capacity) return 'Race full';
     }
     const free = id => colors.includes(id) && !this.players.some(p => p.id === id);
     const id = free(message.color) ? message.color : colors.find(free);
-    const p = { id, host, secret: crypto.randomUUID(), name: uniqueName(message.name, this.players),
+    // A new rider can reuse a jacket while the host is confirming a removal.
+    const p = { id, rider: this.nextRider++, host, secret: crypto.randomUUID(), name: uniqueName(message.name, this.players),
       ready: false, until: 0, out: false, time: null, progress: 0 };
     this.players.push(p);
     return p;
@@ -97,7 +99,7 @@ export class Race {
   }
 
   action(p, message, now) {
-    if (p.until || message.round !== this.round) return false;
+    if (p.until || message.round !== this.round || !this.players.includes(p)) return false;
     if (this.phase === 'lobby' && message.type === 'ready') {
       if (typeof message.ready !== 'boolean' || p.ready === message.ready) return false;
       p.ready = message.ready;
@@ -121,6 +123,17 @@ export class Race {
       return true;
     }
     if (this.phase !== 'lobby') return false;
+    if (message.type === 'remove' || message.type === 'revoke') {
+      if (message.type === 'remove') {
+        const rider = this.players.find(other => other.rider === message.rider);
+        if (!rider || rider === p) return false;
+        this.leave(rider, now);
+      } else if (!this.code) return false;
+      this.code = null;
+      this.compact = false;
+      this.expires = 0;
+      return true;
+    }
     if (message.type === 'renew' && now >= this.expires) { this.invite(now); return true; }
     if (message.type !== 'start' || this.players.length < 2 ||
         !this.players.every(other => other.ready && !other.until)) return false;
@@ -186,7 +199,7 @@ export class Race {
   snapshot() {
     const { phase, route, sport, hour, round, go, expires } = this;
     return { type: 'room', phase, route, sport, hour, round, go, ends: this.ends, expires,
-      players: this.players.map(({ id, name, host, ready, until, out, time, progress, pose }) =>
-        ({ id, name, host, ready, offline: !!until, out, time, progress, pose })) };
+      players: this.players.map(({ id, rider, name, host, ready, until, out, time, progress, pose }) =>
+        ({ id, rider, name, host, ready, offline: !!until, out, time, progress, pose })) };
   }
 }

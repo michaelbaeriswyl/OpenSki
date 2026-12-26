@@ -1,0 +1,38 @@
+{
+  "name": "openski",
+  "main": "./worker/index.js",
+  "compatibility_date": "2026-01-01",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": { "enabled": false },
+  "vars": { "MULTIPLAYER": "false" },
+  "durable_objects": {
+    "bindings": [
+      { "name": "COUNTS", "class_name": "DailyCounts" },
+      { "name": "RACES", "class_name": "RaceRoom" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["DailyCounts"] },
+    { "tag": "v2", "new_sqlite_classes": ["RaceRoom"] }
+  ],
+  "ratelimits": [
+    {
+      "name": "RACE_LIMIT",
+      "namespace_id": "REPLACE_WITH_PER_IP_ID",
+      "simple": { "limit": 60, "period": 60 }
+    },
+    {
+      "name": "RACE_CREATE_LIMIT",
+      "namespace_id": "REPLACE_WITH_ROOM_CREATION_ID",
+      "simple": { "limit": 60, "period": 60 }
+    }
+  ],
+  "assets": {
+    "directory": "./web-dist",
+    "binding": "ASSETS",
+    "run_worker_first": ["/_counts", "/_race/*"],
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  }
+}

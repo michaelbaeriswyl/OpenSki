@@ -45,7 +45,9 @@ jobs:
         run: node tests/controller.mjs --input-only
       - name: Exercise the hosted game with the release security policy
         run: npm run test:pages
-      - name: Check homepage, video, OpenSki skill prompt and all four sports
-        run: npm run test:launch
+      - name: Check the multiplayer package, homepage, video and all four sports
+        run: |
+          npm run build:multiplayer
+          node tests/launch.mjs --multiplayer
       - name: Play an isolated mountain without Schwarzsee files
         run: node tests/mountain.mjs --motion-only && node tests/creator-launch.mjs
