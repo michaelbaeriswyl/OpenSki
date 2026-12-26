@@ -15,7 +15,8 @@ export const bearing=a=>String((Math.round(a/rad)%360+360)%360).padStart(3,'0')+
 export function relief({dem,canopy,water,roofs}){
   const canvas=document.createElement('canvas');
   canvas.width=canvas.height=1500;
-  const ctx=canvas.getContext('2d'),image=ctx.createImageData(1500,1500);
+  // Shade 100 rows at a time so the paper map needs 600 kB of scratch pixels.
+  const ctx=canvas.getContext('2d'),rows=100,image=ctx.createImageData(1500,rows);
   let low=Infinity,high=-Infinity;
   for(let i=0;i<dem.length;i+=7){low=Math.min(low,dem[i]);high=Math.max(high,dem[i])}
   const range=Math.max(1,high-low);
@@ -37,26 +38,29 @@ export function relief({dem,canopy,water,roofs}){
     const d=Math.min(999,z+1)*1000,e=Math.min(999,z+2)*1000;
     for(let x=0;x<1000;x++)cover[c+x]=(row[a+x]+row[b+x]+row[c+x]+row[d+x]+row[e+x])*.6375;
   }
-  for(let y=0;y<1500;y++)for(let x=0;x<1500;x++){
-    const i=6000*y+x*2+3001,j=4*(y*1500+x),a=dem[i];
-    // Shade at landform scale. Keep edge samples inside the DEM.
-    const sx=Math.min(48,2*x+1,2998-2*x),sz=Math.min(48,2*y+1,2998-2*y);
-    const k=Math.min(sx,12),l=Math.min(sz,12)*3000,r=sz*3000;
-    const dx=sx?(.32*(dem[i+k]-dem[i-k])/k+.68*(dem[i+sx]-dem[i-sx])/sx)/40:0;
-    const dz=sz?(.32*(dem[i+l]-dem[i-l])/(l/3000)+.68*(dem[i+r]-dem[i-r])/sz)/40:0;
-    const shade=(.60+.86*dx+.60*dz)/Math.sqrt(1+1.65*(dx*dx+dz*dz));
-    const ridge=clamp((4*a-dem[i+sx]-dem[i-sx]-dem[i+r]-dem[i-r])/1100,-.6,.6);
-    const woods=cover[Math.floor(y*2/3)*1000+Math.floor(x*2/3)]/255;
-    const contour=Math.abs(a-Math.round(a/1000)*1000);
-    const level=clamp((a-low)/range,0,1);
-    const light=clamp((shade-.60)*.52+level*.83+.21+ridge*.29-.055*Math.max(0,1-contour/25),-.35,1);
-    const shore=water[i]&&(!water[i-18000]||!water[i+18000]||!water[i-6]||!water[i+6]);
-    image.data[j]=water[i]?(shore?198:55):120+139*light-woods*48;
-    image.data[j+1]=water[i]?(shore?242:158):169+88*light-woods*36;
-    image.data[j+2]=water[i]?(shore?255:200):210+45*light-woods*44;
-    image.data[j+3]=255;
+  for(let top=0;top<1500;top+=rows){
+    for(let y=top;y<top+rows;y++)for(let x=0;x<1500;x++){
+      const i=6000*y+x*2+3001,j=4*((y-top)*1500+x),a=dem[i];
+      // Shade at landform scale. Keep edge samples inside the DEM.
+      const sx=Math.min(48,2*x+1,2998-2*x),sz=Math.min(48,2*y+1,2998-2*y);
+      const k=Math.min(sx,12),l=Math.min(sz,12)*3000,r=sz*3000;
+      const dx=sx?(.32*(dem[i+k]-dem[i-k])/k+.68*(dem[i+sx]-dem[i-sx])/sx)/40:0;
+      const dz=sz?(.32*(dem[i+l]-dem[i-l])/(l/3000)+.68*(dem[i+r]-dem[i-r])/sz)/40:0;
+      const shade=(.60+.86*dx+.60*dz)/Math.sqrt(1+1.65*(dx*dx+dz*dz));
+      const ridge=clamp((4*a-dem[i+sx]-dem[i-sx]-dem[i+r]-dem[i-r])/1100,-.6,.6);
+      const woods=cover[Math.floor(y*2/3)*1000+Math.floor(x*2/3)]/255;
+      const contour=Math.abs(a-Math.round(a/1000)*1000);
+      const level=clamp((a-low)/range,0,1);
+      const light=clamp((shade-.60)*.52+level*.83+.21+ridge*.29-.055*Math.max(0,1-contour/25),-.35,1);
+      const shore=water[i]&&(!water[i-18000]||!water[i+18000]||!water[i-6]||!water[i+6]);
+      image.data[j]=water[i]?(shore?198:55):120+139*light-woods*48;
+      image.data[j+1]=water[i]?(shore?242:158):169+88*light-woods*36;
+      image.data[j+2]=water[i]?(shore?255:200):210+45*light-woods*44;
+      image.data[j+3]=255;
+    }
+    ctx.putImageData(image,0,top);
   }
-  ctx.putImageData(image,0,0);ctx.fillStyle='#667c91';
+  ctx.fillStyle='#667c91';
   ctx.setTransform(.25,0,0,.25,0,0);
   roadsOnMap(ctx);
   for(const {rings} of roofs)for(const ring of rings){
@@ -128,7 +132,7 @@ export function planner(land,canvas,launch){
     zoomControl:false,attributionControl:false,doubleClickZoom:false});
   L.control.zoom({position:'topright'}).addTo(map);
   L.control.scale({imperial:false}).addTo(map);
-  L.imageOverlay(canvas.toDataURL('image/jpeg',.94),bounds(full)).addTo(map);
+  const reliefOverlay=L.imageOverlay(canvas.toDataURL('image/jpeg',.94),bounds(full)).addTo(map);
   let extent,position,run=[];
   function fit(box){
     extent=box;
@@ -376,7 +380,7 @@ export function planner(land,canvas,launch){
     if(zoom)map.setZoom(map.getZoom()+zoom*.5);
     if(dx||dy)map.panBy([dx*36,dy*36],{animate:false});
   }
-  return {home,openRoute,closeRoute,pan,pickCenter:()=>orbit?orbit.pickCenter():pick(map.getCenter())};
+  return {home,openRoute,closeRoute,pan,relief:reliefOverlay.getElement(),pickCenter:()=>orbit?orbit.pickCenter():pick(map.getCenter())};
 }
 
 const [west,north,east,south]=mountain.reliefOverview??full
@@ -388,54 +392,88 @@ function makeMountain(world){
  render.setPixelRatio(Math.min(devicePixelRatio,2))
  const scene=new T.Scene()
  const height=(x,z)=>base+1.23*(world.height(x,z)-base)
- const n=330,grid=new T.PlaneGeometry(side,side,n,n).rotateX(-Math.PI/2)
- const pos=grid.attributes.position
- for(let i=0;i<pos.count;i++)pos.setY(i,height(centerX+pos.getX(i),centerZ+pos.getZ(i)))
- grid.computeVertexNormals()
+ // Build the same 330-square plane directly in its final buffers. Avoid
+ // temporary growable arrays for 109,561 vertices and 653,400 indices.
+ const n=330,row=n+1,step=side/n,grid=new T.BufferGeometry()
+ const pos=new T.BufferAttribute(new Float32Array(row*row*3),3)
+ const uv=new T.BufferAttribute(new Float32Array(row*row*2),2)
+ const index=new Uint32Array(n*n*6)
+ for(let j=0,k=0;j<=n;j++)for(let i=0;i<=n;i++){
+   const a=i+j*row,b=a+row
+   const x=Math.fround(i*step-half),z=Math.fround(j*step-half)
+   pos.setXYZ(a,x,height(centerX+x,centerZ+z),z)
+   if(i<n&&j<n){
+     index[k++]=a;index[k++]=b;index[k++]=a+1
+     index[k++]=b;index[k++]=b+1;index[k++]=a+1
+   }
+ }
+ grid.setIndex(new T.BufferAttribute(index,1))
+ grid.setAttribute('position',pos)
+ grid.setAttribute('uv',uv)
  const canvas=document.createElement('canvas')
- canvas.width=canvas.height=1540
- const pen=canvas.getContext('2d'),image=pen.createImageData(1540,1540)
- // Pack the palette with the same byte order and rounding as the canvas.
- const palette=new Uint32Array(257),rgba=new Uint8ClampedArray(palette.buffer)
- for(let i=0;i<256;i++){
-   const d=Math.min(1,i/12)
-   rgba.set([237-d*120,246-d*86,255-d*83,255],4*i)
+ function paint(){
+  canvas.width=canvas.height=1540
+  // Reuse one strip of pixels while painting the full resolution map.
+  const rows=110,pen=canvas.getContext('2d'),image=pen.createImageData(canvas.width,rows)
+  // Pack the palette with the same byte order and rounding as the canvas.
+  const palette=new Uint32Array(257),rgba=new Uint8ClampedArray(palette.buffer)
+  for(let i=0;i<256;i++){
+    const d=Math.min(1,i/12)
+    rgba.set([237-d*120,246-d*86,255-d*83,255],4*i)
+  }
+  rgba.set([66,170,207,255],1024)
+  const pixels=new Uint32Array(image.data.buffer),step=side/canvas.width
+  const ci=new Uint16Array(canvas.width),wi=new Uint16Array(canvas.width)
+  for(let i=0;i<canvas.width;i++){
+    const x=west+step*i
+    ci[i]=Math.floor(x/6)
+    wi[i]=x>>1
+  }
+  for(let top=0;top<canvas.height;top+=rows){
+    const end=Math.min(top+rows,canvas.height)
+    for(let j=top,k=0;j<end;j++){
+      const z=north+step*j,canopyRow=Math.floor(z/6)*1000,waterRow=(z>>1)*3000
+      for(let i=0;i<ci.length;i++){
+        pixels[k++]=palette[world.water[waterRow+wi[i]]?256:world.canopy[canopyRow+ci[i]]]
+      }
+    }
+    pen.putImageData(image,0,top)
+  }
+  pen.setTransform(1/step,0,0,1/step,-west/step,-north/step)
+  pen.lineCap=pen.lineJoin='round'
+  function stroke(points,color,width){
+    pen.strokeStyle=color;pen.lineWidth=width;pen.beginPath()
+    for(const [x,z] of points)pen.lineTo(x,z)
+    pen.stroke()
+  }
+  for(const p of pistes)stroke(p.points,'#fff',52)
+  for(const p of pistes)stroke(p.points,colors[p.grade],31)
+  for(const l of world.lifts){
+    pen.setLineDash([32,23]);stroke(l.points,'#192e4a',16);pen.setLineDash([])
+    for(const [x,z] of [l.points[0],l.points.at(-1)]){
+     pen.beginPath();pen.arc(x,z,24,0,Math.PI*2);pen.fillStyle='#192e4a';pen.fill()
+     pen.lineWidth=9;pen.strokeStyle='#fff';pen.stroke()
+    }
+  }
  }
- rgba.set([66,170,207,255],1024)
- const pixels=new Uint32Array(image.data.buffer),step=side/canvas.width
- const ci=new Uint16Array(canvas.width),wi=new Uint16Array(canvas.width)
- for(let i=0;i<canvas.width;i++){
-   const x=west+step*i
-   ci[i]=Math.floor(x/6)
-   wi[i]=x>>1
- }
- for(let j=0,k=0;j<canvas.height;j++){
-   const z=north+step*j,canopyRow=Math.floor(z/6)*1000,waterRow=(z>>1)*3000
-   for(let i=0;i<ci.length;i++){
-     pixels[k++]=palette[world.water[waterRow+wi[i]]?256:world.canopy[canopyRow+ci[i]]]
-   }
- }
- pen.putImageData(image,0,0)
- pen.setTransform(1/step,0,0,1/step,-west/step,-north/step)
- pen.lineCap=pen.lineJoin='round'
- function stroke(points,color,width){
-   pen.strokeStyle=color;pen.lineWidth=width;pen.beginPath()
-   for(const [x,z] of points)pen.lineTo(x,z)
-   pen.stroke()
- }
- for(const p of pistes)stroke(p.points,'#fff',52)
- for(const p of pistes)stroke(p.points,colors[p.grade],31)
- for(const l of world.lifts){
-   pen.setLineDash([32,23]);stroke(l.points,'#192e4a',16);pen.setLineDash([])
-   for(const [x,z] of [l.points[0],l.points.at(-1)]){
-    pen.beginPath();pen.arc(x,z,24,0,Math.PI*2);pen.fillStyle='#192e4a';pen.fill()
-    pen.lineWidth=9;pen.strokeStyle='#fff';pen.stroke()
-   }
- }
+ paint()
  const texture=new T.CanvasTexture(canvas)
+ // The map is static. Release the 1540-square backing store after
+ // upload and repaint from the survey if WebGL restores this context.
+ texture.onUpdate=()=>{canvas.width=0}
+ // While 2D is selected the renderer is detached. Wait until its
+ // next draw before allocating the replacement canvas.
+ let restored=false
+ render.domElement.addEventListener('webglcontextrestored',()=>{restored=true})
  texture.colorSpace=T.SRGBColorSpace
  texture.anisotropy=Math.min(4,render.capabilities.getMaxAnisotropy())
  const terrain=new T.Mesh(grid,new T.MeshLambertMaterial({map:texture}))
+ terrain.onBeforeRender=()=>{
+   if(!restored)return
+   paint()
+   texture.needsUpdate=true
+   restored=false
+ }
  scene.add(terrain)
  const sun=new T.DirectionalLight(0xffefdc,2.55)
  sun.position.set(-1,.86,.4)
@@ -452,16 +490,41 @@ function makeMountain(world){
    wall.setAttribute('position',new T.Float32BufferAttribute(vs,3))
    scene.add(new T.Mesh(wall,new T.MeshBasicMaterial({side:T.DoubleSide,color:stride===1?0x9fb5cf:0x667e9d})))
  }
- const trees=world.trees.filter(t=>t&&Math.max(Math.abs(t.x-centerX),Math.abs(t.z-centerZ))<half-10)
- const woods=new T.InstancedMesh(new T.ConeGeometry(1,1,4),new T.MeshLambertMaterial(),trees.length)
- const matrix=new T.Matrix4(),color=new T.Color()
- trees.forEach(({x,z,h},i)=>{
-   const high=16+h*1.6,r=.24*high
-   woods.setMatrixAt(i,matrix.makeScale(r,high,r).setPosition(x-centerX,height(x,z)+high*.39,z-centerZ))
-   woods.setColorAt(i,color.setHex(0x416773).multiplyScalar(.8+(i%9)*.065))
- })
+ const inView=t=>t&&Math.max(Math.abs(t.x-centerX),Math.abs(t.z-centerZ))<half-10
+ let count=0
+ for(const t of world.trees)if(inView(t))count++
+ const woods=new T.InstancedMesh(new T.ConeGeometry(1,1,4),new T.MeshLambertMaterial(),count)
+ // Retain only positions and indices for camera framing and point picking.
+ // The raycaster otherwise also reads the discarded normals and UVs.
+ const hitGrid=new T.BufferGeometry()
+ hitGrid.setAttribute('position',pos)
+ hitGrid.setIndex(grid.index)
+ const pickSurface=new T.Mesh(hitGrid,terrain.material)
+ function release(){this.array=null}
+ function rebuild(){
+   uv.array??=new Float32Array(uv.count*2)
+   if(grid.attributes.normal)grid.attributes.normal.array??=new Float32Array(pos.count*3)
+   for(let j=0;j<=n;j++)for(let i=0;i<=n;i++)uv.setXY(i+j*row,i/n,1-j/n)
+   grid.computeVertexNormals()
+   uv.onUpload(release)
+   grid.attributes.normal.onUpload(release)
+   woods.instanceMatrix.array??=new Float32Array(count*16)
+   if(woods.instanceColor)woods.instanceColor.array??=new Float32Array(count*3)
+   const matrix=new T.Matrix4(),color=new T.Color()
+   let i=0
+   for(const tree of world.trees)if(inView(tree)){
+     const {x,z,h}=tree,high=16+h*1.6,r=.24*high
+     woods.setMatrixAt(i,matrix.makeScale(r,high,r).setPosition(x-centerX,height(x,z)+high*.39,z-centerZ))
+     woods.setColorAt(i,color.setHex(0x416773).multiplyScalar(.8+(i%9)*.065))
+     i++
+   }
+   woods.instanceMatrix.onUpload(release)
+   woods.instanceColor?.onUpload(release)
+ }
+ rebuild()
+ render.domElement.addEventListener('webglcontextrestored',rebuild)
  scene.add(woods)
- return {scene,render,terrain,pos,height}
+ return {scene,render,terrain:pickSurface,pos,height}
 }
 let reliefView
 // Reuse during 2D/3D comparisons, free the second WebGL context for riding.
@@ -706,6 +769,7 @@ nav button:hover,nav button:focus-visible{background:#edf3fa}
  fit()
  const observer=new ResizeObserver(resize)
  observer.observe(stage)
+ render.domElement.addEventListener('webglcontextrestored',redraw)
  return {
    pan(x,y,zoom){
      yaw-=x*.15;tilt=clamp(tilt+y*.1,.34,1.42)
@@ -714,6 +778,7 @@ nav button:hover,nav button:focus-visible{background:#edf3fa}
    pickCenter:()=>pickAt(w/2,(ceiling+floor)/2),
    close(){
      observer.disconnect()
+     render.domElement.removeEventListener('webglcontextrestored',redraw)
      cancelAnimationFrame(frame)
      root.remove()
      render.domElement.remove()

@@ -1,3 +1,4 @@
+import {visibleStream} from './visible-stream.js';
 import {glassField,reflectedAlps,riderGlass} from './glass.js';
 import {snowBanks} from './drifts.js';
 import {chaletLight} from './chalet-light.js';
@@ -8,8 +9,8 @@ import {contains} from '../world/footprint.js';
 import {fadeDetail} from './detail.js';
 import * as T from 'three';
 
-const finish={plaster:'#c1ad98',wood:['#a95b31','#9e512e','#a25732'],
-  shutters:['#4f5b42','#832e1e','#475561'],trim:0x874928,wear:1.38};
+const finish={plaster:'#c1ad98',wood:['#48291c','#3b2117','#43251a'],
+  shutters:['#4f5b42','#832e1e','#475561'],trim:0x412419,wear:1.38};
 
 // Soft overlapping fields tile across the six bays. Keep this stream
 // independent so changing the finish preserves the window reflections.
@@ -51,7 +52,7 @@ function patina(g){
     if(upright)g.transform(0,1,1,0,0,0);
     for(let y=0;y<(upright?1536:256);y+=width){
       const fade=g.createLinearGradient(0,y,0,y+width);
-      fade.addColorStop(0,'#ffdaa600');fade.addColorStop(.28,'#ffe1b6');
+      fade.addColorStop(0,'#ffdaa600');fade.addColorStop(.28,'#cb9c7b');
       fade.addColorStop(1,'#a9a196');
       g.globalAlpha=wear*(.014+.12*rnd());
       g.fillStyle=fade;g.fillRect(0,y,span,width);
@@ -140,7 +141,7 @@ function patina(g){
       const u=r===3?x:y;
       const stain=broad(x,y)+.55*wash(x,y);
       const fibre=r===3?drip(x,y):horizontal(x,y);
-      const salt=Math.max(0,stain+.58*fibre-.06)*.74;
+      const salt=Math.max(0,stain+.58*fibre-.06)*.48;
       const light=20*stain+13*fibre-9*Math.max(0,1-(u%(r===3?14:16))*.28);
       p[i]+=light+salt*30;
       p[i+1]+=light+salt*52;
@@ -190,7 +191,7 @@ function facade(){
     }else if(r>0){
       for(let y=0;y<256;y+=16){
         fill('rgba(25,15,15,'+rand()*.3+')',0,y,1536,16);
-        fill('#382622a6',0,y,1536,2);fill('#ffe5be40',0,y+2,1536,1);
+        fill('#1c100da6',0,y,1536,2);fill('#c99d7832',0,y+2,1536,1);
         if(r===4)for(let x=rand()*40;x<1536;x+=33+rand()*33)
           fill('#392f2e90',x,y,2,16);
       }
@@ -221,7 +222,7 @@ function facade(){
       for(let j=0;j<5200;j++){
         const x=rand()*1536,y=rand()*256;
         const w=15+rand()*74;
-        fill(rand()<.5?'#150a0822':'#ffe4b61f',x,y,r===3?.8:w,r===3?w:.8);
+        fill(rand()<.5?'#150a0822':'#cea48119',x,y,r===3?.8:w,r===3?w:.8);
         if(j%47===0){
           g.beginPath();g.ellipse(x,y,6,1.7,r===3?Math.PI/2:0,0,Math.PI*2);
           g.fillStyle='#21161488';g.fill();
@@ -894,45 +895,23 @@ export function chalets(scene,land,sky,light,terrain){
   const wallIndex=geo.index.array.slice(),roofIndex=roofs.index.array;
   light?.buildingDepth?.register?.(walls,geo,wallIndex,roofs,roofIndex);
   roofs.setIndex(new T.BufferAttribute(roofIndex.slice(),1));
-  for(const g of [geo,roofs])g.index.setUsage(T.DynamicDrawUsage);
-  // Keep the visible prefix on the GPU. A distant house crossing the
-  // frame only changes the suffix, and roof detail never changes walls.
-  function commit(g,start,count){
-    g.setDrawRange(0,count);
-    if(count<=start)return;
-    const index=g.index;
-    for(const range of index.updateRanges){
-      start=Math.min(start,range.start);
-      count=Math.max(count,range.start+range.count);
-    }
-    index.clearUpdateRanges();
-    index.addUpdateRange(start,count-start);
-    index.needsUpdate=true;
+  const facades=visibleStream(geo),caps=visibleStream(roofs);
+  for(const house of walls){
+    house.wallFaces=wallIndex.subarray(house.start,house.end);
+    house.fullRoof=roofIndex.subarray(house.first,house.last);
+    house.plainRoof=roofIndex.subarray(house.first,house.core);
   }
   function cull(frustum,cx,cz){
-    let a=0,b=0,wallStart=Infinity,roofStart=Infinity;
     for(const house of walls){
-      const visible=frustum.intersectsSphere(house.sphere);
-      if(house.visible!==visible){
-        house.visible=visible;
-        wallStart=Math.min(wallStart,a);
-        roofStart=Math.min(roofStart,b);
-      }
-      if(!visible)continue;
+      if(!frustum.intersectsSphere(house.sphere))continue;
       illuminate(house,cx,cz);
+      facades.push(house.wallFaces);
       // The rolled snow edge has faded into the roof by 225 metres.
-      const {start,end,first}=house;
-      const last=(cx-house.x)**2+(cz-house.z)**2<=(227+house.sphere.radius)**2?house.last:house.core;
-      if(last!==house.capEnd){
-        house.capEnd=last;
-        roofStart=Math.min(roofStart,b);
-      }
-      if(a>=wallStart)geo.index.array.set(wallIndex.subarray(start,end),a);
-      if(b>=roofStart)roofs.index.array.set(roofIndex.subarray(first,last),b);
-      a+=end-start;b+=last-first;
+      const near=(cx-house.x)**2+(cz-house.z)**2<=(227+house.sphere.radius)**2;
+      caps.push(near?house.fullRoof:house.plainRoof);
     }
-    commit(geo,wallStart,a);
-    commit(roofs,roofStart,b);
+    facades.commit();
+    caps.commit();
   }
   const trim=new T.InstancedMesh(new T.BoxGeometry(),fadeDetail(new T.MeshStandardMaterial({roughness:.72}),65,95),48000);
   const ground=light&&new T.InstancedBufferAttribute(new Float32Array(trim.instanceMatrix.count),1);
@@ -1079,7 +1058,7 @@ export function chalets(scene,land,sky,light,terrain){
             const y=A+(B-A)*u/length-.38/Math.cos(roll);
             part(0x65422e,u,y,.26,.16,.18,.62,roll);
             if(Math.abs(roll)>.1){
-              part(0x875537,u,y,.635,.185,.185,.154,roll);
+              part(0x5a3726,u,y,.635,.185,.185,.154,roll);
               part(0x492b1b,u,y-.121,.322,.132,.069,.542,roll);
             }
           }
@@ -1186,7 +1165,7 @@ export function chalets(scene,land,sky,light,terrain){
           const count=Math.round(length/.195);
           for(let i=0;i<count;i++){
             const u=(i+.5)*length/count;
-            part([0x76503a,0x6a4533,0x896244,0x77513a,0x694837][i%5],u,y+.52,1.025,.135,.77,.075);
+            part([0x42271c,0x362016,0x583626,0x44291d,0x3b2419][i%5],u,y+.52,1.025,.135,.77,.075);
             if(i%7===0){
               part(timber,u,y+.48,.98,.14,.98,.15);
               part(timber,u,y-.3,.45,.16,.19,1.21);
@@ -1201,11 +1180,11 @@ export function chalets(scene,land,sky,light,terrain){
         const u=door.u;
         for(const side of [-1,1]){
           part(0x563321,u+.771*side,h+1.136,.103,.16,2.27,.218);
-          part(0x87522e,u+.771*side,h+2.163,.278,.155,.17,.597);
+          part(0x523123,u+.771*side,h+2.163,.278,.155,.17,.597);
         }
         part(0xffbc61,u,h+2.31,.51,.32,.11,.29);
         part(0x271e1b,u,h+1.16,.04,1.42,2.34,.16);
-        part(0x785134,u,h+1.06,.13,1.16,2.1,.04);
+        part(0x4e3020,u,h+1.06,.13,1.16,2.1,.04);
         for(let i=-3;i<=3;i++)part(0x442717,u+i*.15,h+.99,.16,.014,1.91,.02);
         part(0x38241c,u,h+1.51,.18,.86,.73,.05);
         for(const side of [-1,1])part(0xe1ad6e,u+.193*side,h+1.51,.21,.327,.57,.04);

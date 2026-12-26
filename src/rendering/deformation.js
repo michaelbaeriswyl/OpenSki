@@ -72,7 +72,6 @@ export function deformation(scene,material,height,land){
   const base=new Float32Array(size),sink=new Float32Array(size),fine=new Uint8Array(blocks*blocks);
   const changed=new Uint16Array(size);
   const previousFine=new Uint8Array(fine.length);
-  const oldBase=new Float32Array(size);
   // A fixed snow sample cannot cross the piste edge until the patch moves.
   const surface=new Uint8Array(size),cover=new Uint8Array(size);
   const visit=new Float64Array(size),repeats=new Uint8Array(size),rim=new Float32Array(size);
@@ -95,18 +94,29 @@ export function deformation(scene,material,height,land){
   const samplesChanged=updates(samples);
   let moved=false;
   function reset(x,z){
-    // The terrain is static. On a two-metre snap most lattice points
-    // were already sampled on the previous patch. Copy only base heights.
+    // The two-metre snap moves by an integral number of lattice points.
+    // Slide the clean surface in place. Only the newly exposed strips
+    // need new terrain heights, piste classifications and snow tests.
     const dx=(x-left)*16,dz=(z-top)*16;
     const overlap=Math.abs(dx)<N&&Math.abs(dz)<N;
-    if(overlap)oldBase.set(base);
-    for(let j=0;j<N;j++)for(let i=0;i<N;i++){
-      const v=j*N+i,u=x+i/16,w=z+j/16;
-      base[v]=overlap&&i+dx>=0&&i+dx<N&&j+dz>=0&&j+dz<N?
-        oldBase[v+dz*N+dx]:height(u,w);
-      samples.setXYZ(v,0,base[v],0);
+    if(overlap){
+      const delta=dz*N+dx,from=Math.max(0,delta),to=Math.max(0,-delta);
+      base.copyWithin(to,from);
+      surface.copyWithin(to,from);
+      cover.copyWithin(to,from);
+      samples.array.copyWithin(3*to,3*from);
     }
-    surface.fill(0);cover.fill(0);
+    for(let j=0;j<N;j++){
+      const shared=overlap&&j+dz>=0&&j+dz<N;
+      const lo=shared&&dx>0?N-dx:0,hi=shared&&dx<=0?-dx:N;
+      const w=z+j/16;
+      for(let i=lo;i<hi;i++){
+        const v=j*N+i;
+        surface[v]=cover[v]=0;
+        base[v]=height(x+i/16,w);
+        samples.setXYZ(v,0,base[v],0);
+      }
+    }
     left=x;top=z;count=0;moved=true;
   }
   function stitch(){
@@ -220,10 +230,10 @@ export function deformation(scene,material,height,land){
     center.set(-100,-100);mesh.visible=false;
     if(s.sport==='flight'||(path.length<2&&!s.skiSink))return;
     const x=Math.round((s.x-1)/2)*2+1,z=Math.round((-s.d-1)/2)*2+1;
-    if(left!==x-4||top!==z-4)reset(x-4,z-4);
     for(let k=0;k<count;k++){
       const v=changed[k];samples.setXYZ(v,0,base[v],0);
     }
+    if(left!==x-4||top!==z-4)reset(x-4,z-4);
     count=0;sink.fill(0);fine.fill(0);
     const board=s.sport==='board';
     // Rebuild only nearby segments from the bounded strip archive. A

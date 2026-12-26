@@ -1,6 +1,7 @@
 import * as T from 'three';
+import {staticTexture} from './static-texture.js';
 const width=2400,height=2400;
-let high,low,image;
+let high,low,atlas;
 
 // Four byte lengths precede interleaved Int16 vertices and Uint16
 // indices for the two crown meshes. The final plane is a 6-bit atlas.
@@ -19,6 +20,13 @@ export function setSpruce(bytes){
   const detailed=mesh(0),distant=mesh(8);
   const data=bytes.subarray(offset);
   if(data.length!==width*height)throw Error('Unexpected spruce atlas size');
+  for(let i=0;i<data.length;i++)if(data[i]>63)throw Error("Invalid spruce palette index");
+  high=detailed;
+  low=distant;
+  // Keep the compact palette indices for subsequent uploads.
+  atlas=data.slice();
+}
+function expandAtlas(data){
   // One linear luminance channel and one mask. Keeping the material
   // neutral lets each time of day tint the needles and snow separately.
   const levels=new Uint8Array(128);
@@ -30,17 +38,12 @@ export function setSpruce(bytes){
   }
   // Expand each luminance and alpha pair with a single word store.
   const pairs=new Uint16Array(levels.buffer),pixels=new Uint16Array(data.length);
-  for(let i=0;i<data.length;i++){
-    const v=data[i];
-    if(v>63)throw Error("Invalid spruce palette index");
-    pixels[i]=pairs[v];
-  }
-  high=detailed;
-  low=distant;
-  image=new Uint8Array(pixels.buffer);
+  for(let i=0;i<data.length;i++)pixels[i]=pairs[data[i]];
+  return new Uint8Array(pixels.buffer);
 }
 export function winterTexture(){
-  const t=new T.DataTexture(image,width,height,T.RGFormat);
+  const source=atlas;
+  const t=staticTexture(width,height,T.RGFormat,()=>expandAtlas(source));
   t.unpackAlignment=1;
   t.magFilter=T.LinearFilter;t.minFilter=T.LinearMipmapLinearFilter;t.generateMipmaps=true;
   t.anisotropy=1;t.needsUpdate=true;

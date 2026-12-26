@@ -188,8 +188,8 @@ function softBoot(side){
   return finish();
 }
 
-export function makeBoard(mount,bind,sunGLSL,land){
-  const {root,body,head,limbs,mesh,group,align}=makeAthlete(mount,bind,sunGLSL);
+export function makeBoard(mount,bind,sunGLSL,land,compact=false){
+  const {root,body,head,limbs,mesh,group,align}=makeAthlete(mount,bind,sunGLSL,false,!compact,compact);
   root.name='board';
   const base=mesh(root,deck(),0xffffff);base.name='deck';
   base.material=new T.MeshStandardMaterial({vertexColors:true,roughness:.32,metalness:.045});
@@ -225,7 +225,7 @@ export function makeBoard(mount,bind,sunGLSL,land){
     mesh(boot,softBoot(side),0xffffff).material=boots;
     const {shin,thigh,knee,upper,sleeve:lower,shoulder,elbow,glove:hand,cuff}=limbs(side,'relaxed');
     waist(thigh,side);
-    poses.push((lean,brake,fly,tuck,pump,fall,guard,rest,turn,counterReach,jump)=>{
+    poses.push((lean,brake,fly,tuck,pump,fall,guard,rest,turn,counterReach,jump,ready)=>{
       const hip=V(0,0,side*.121).add(body.position),ankle=V(0,.157,side*.282);
       const bend=V(1,.1,side*.22-.09+.23*guard);
       if(fall){
@@ -279,6 +279,8 @@ export function makeBoard(mount,bind,sunGLSL,land){
       // Rest each glove just outside the thigh, with the leading
       // arm slightly forward. Preserve the two-link elbow solve.
       if(rest)aim.lerp(V(.008+.087*side,-.585-.003*side,.159*side),rest);
+      // Keep both gloves low with room to flex the elbows.
+      if(ready)aim.set(.14,side>0?-.52:-.47,side>0?.23:-.28);
       aim.clampLength(.33,.612);
       hand.position.copy(sh).add(aim);
       if(dynamic){
@@ -408,6 +410,13 @@ export function makeBoard(mount,bind,sunGLSL,land){
     const hingeForward=glide*(.074-.045*tuck)+ready*.055+rebound*1.35+.088*gather;
     body.rotation.x-=hingeForward;
     head.rotation.x+=hingeForward*.75;
+    // Keep the shoulders over the bindings and turn just the gaze.
+    if(ready){
+      body.rotation.x-=.095;
+      body.rotation.y-=.41;
+      head.rotation.x+=.13;
+      head.rotation.y=.73;
+    }
     angles.set(-.71*root.rotation.x*(1-fly),0,-.66*root.rotation.z*(1-fly),'ZXY');
     body.quaternion.premultiply(counter.setFromEuler(angles));
     if(fall){
@@ -440,6 +449,6 @@ export function makeBoard(mount,bind,sunGLSL,land){
     // Let the trailing hand follow the weight transfer a beat later.
     rearTurn=continuous&&!fall?T.MathUtils.damp(rearTurn,edge,13,dt):edge;
     const counterReach=fall?0:rearTurn*(1-fly)*(1-guard)*(1-brake);
-    for(const pose of poses)pose(lean,brake,fly,tuck,cycle,fall,guard,rest,turn,counterReach,jump);
+    for(const pose of poses)pose(lean,brake,fly,tuck,cycle,fall,guard,rest,turn,counterReach,jump,ready);
   };
 }

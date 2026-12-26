@@ -19,7 +19,7 @@ const fields={
   JACKETS:Object.entries(jackets).map(([name,[color]])=>
     `<input type="radio" name="jacket" value="${escape(name)}" title="${escape(name)}" aria-label="${escape(name)}" style="--swatch:#${color.toString(16).padStart(6,'0')}"${name==='Ember'?' checked':''}>`
   ).join(''),
-  PRIVACY:counts?'<h3>Privacy</h3><p>We count page loads, prompt copies, runs and play sessions. We keep separate daily totals by sport, country, device and source for 30 days. No cookies or player IDs. Your tab remembers when you play and how you arrived. Cloudflare handles web requests, including IP addresses.</p>':'',
+  PRIVACY:counts?'<h3>Privacy</h3><p>We count page loads, prompt copies, runs and play sessions. We keep separate daily totals by sport, country, device and source for 30 days. These counts use no cookies or player IDs. Your tab remembers when you play and how you arrived. In a race, riders share names, colors, positions and times. Rooms last up to an hour. Cloudflare handles web requests, including IP addresses.</p>':'',
   VERSION:escape(JSON.parse(read('package.json')).version.replace(/\.0$/,'')),
   DIGEST:createHash("sha256").update(JSON.stringify(pack)).digest("hex"),
   ID:pack.id,NAME:escape(pack.name),CREDIT:escape(pack.credit),
@@ -57,11 +57,11 @@ const elevations = {
     });
   }
 };
-const {outputFiles,metafile}=await build({define:{COUNT_RUNS:String(counts)},plugins:[elevations],metafile:true,alias:{'#mountain':resolve('mountains',pack.id)},entryPoints:['src/app/main.js'],bundle:true,minify:true,write:false,loader:{'.gz':'binary'},legalComments:'inline'});
+const {outputFiles,metafile}=await build({define:{COUNT_RUNS:String(counts),RACE_ROUTES:counts?read('mountains/schwarzsee/races.json'):'null'},plugins:[elevations],metafile:true,alias:{'#mountain':resolve('mountains',pack.id)},entryPoints:['src/app/main.js'],bundle:true,minify:true,write:false,loader:{'.gz':'binary'},legalComments:'inline'});
 // Check transitive imports as well as the files in dist. A temporary
 // fixture can resolve dependencies from its parent node_modules.
 for(const path of Object.keys(metafile.inputs)){
-  if(!path.startsWith('src/')&&!path.startsWith('mountains/'+pack.id+'/')&&
+  if(path!=='<define:RACE_ROUTES>'&&!path.startsWith('src/')&&!path.startsWith('mountains/'+pack.id+'/')&&
       !/^(?:\.\.\/)*node_modules\//.test(path))
     throw Error('Unexpected game dependency: '+path);
 }
@@ -73,8 +73,7 @@ Object.assign(fields,{
   ROADS:readFileSync(pack.layers.roads.path).toString('base64'),
   PISTE_LABEL:JSON.parse(read(pack.layers.pistes.path)).shoreline?'Pistes and shoreline':'Pistes',
   PISTES:readFileSync(pack.layers.pistes.path).toString('base64'),
-  STYLE:read('src/app/style.css').replace('data:image/jpeg;base64,/* SUMMIT */',()=>
-    counts?'media/summit.jpg':pack.id==='schwarzsee'?'data:image/jpeg;base64,'+readFileSync('src/app/assets/summit.jpg').toString('base64'):'data:image/jpeg;base64,'),
+  STYLE:read('src/app/style.css')+(counts?read('src/race/menu.css'):''),
   SCRIPT:outputFiles[0].text.replace(/<\/script/gi,'<\\/script')
 });
 const template=read('src/app/template.html');

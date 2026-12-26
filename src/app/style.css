@@ -125,47 +125,20 @@ body[data-mode=ski],body[data-mode=ski] :is(#mountain,#hud,#hud *){
 
 #jackets{display:flex;align-items:center;gap:3px;margin:-6px 0 10px;color:#516774;font-size:13px}
 #jackets span{margin-right:auto}
-#jackets input{appearance:none;cursor:pointer;width:34px;height:34px;margin:0;border-radius:50%;background:radial-gradient(circle,var(--swatch) 46%,transparent 49%)}
+#jackets input{appearance:none;cursor:pointer;width:34px;height:auto;aspect-ratio:1;min-width:0;margin:0;border-radius:50%;background:radial-gradient(circle,var(--swatch) 46%,transparent 49%)}
 #jackets input:checked{box-shadow:inset 0 0 0 2px #18394c}
 #jackets input:focus-visible{outline:2px solid #2277cf;outline-offset:1px}
 @media(max-width:740px),(max-height:540px){
   #jackets{margin:0 0 4px;gap:2px}
-  #jackets input{width:32px;height:32px}
+  #jackets input{width:32px}
 }
 
 
-/* The still is a 2560 by 1520 capture at the opening camera angle.
-   Keep its subject at the same point as the live view beside the card. */
+/* Keep the controls in their final positions while the mountain loads.
+   Only the live camera draws the summit and rider. */
 body[data-mode=map],body[data-mode=loading]{
-  background-color:#b2cbe5;
-  background-image:url("data:image/jpeg;base64,/* SUMMIT */"),
-    radial-gradient(ellipse at 60% 84%,#fff4ea 0%,transparent 46%),
-    linear-gradient(#5a9ce9,#bfdcf6 30%,#81a3c7 46%,#dce6f2);
-  --frame:100dvh;
-  --focus:max(67vw,calc(50vw + 208px + clamp(12px,3vw,58px)));
-  --photoWidth:max(calc(var(--frame)*2560/1520),calc(var(--focus)/.69),calc((100vw - var(--focus))/.31));
-  --photo:calc(var(--photoWidth)*1520/2560);
-  background-position:calc(var(--focus) - var(--photoWidth)*.69) calc((var(--frame) - var(--photo))*.53),center,center;
-  background-size:auto var(--photo),cover,cover;
-  background-repeat:no-repeat;
-}
-@media(max-width:740px) and (orientation:portrait){
-  body:is([data-mode=map],[data-mode=loading]){
-    --frame:max(120px,100dvh - 373px);
-    --focus:67vw;
-    background-color:#e7eaf1;
-  }
-  body:is([data-mode=map],[data-mode=loading])::before{
-    content:"";position:absolute;inset:0;pointer-events:none;
-    background:linear-gradient(110deg,#e8e8ea,#8b9ab5);
-    mask-image:linear-gradient(transparent calc(var(--frame) - 32px),black var(--frame));
-  }
-}
-@media(max-width:740px) and (orientation:portrait) and (max-height:740px){
-  body:is([data-mode=map],[data-mode=loading]){--frame:max(120px,100dvh - 345px)}
-}
-@media(max-width:740px) and (orientation:landscape),(max-height:540px) and (orientation:landscape){
-  body:is([data-mode=map],[data-mode=loading]){--focus:max(67vw,calc(50vw + min(160px,24vw) + 4px))}
+  background:radial-gradient(ellipse at 70% 70%,#fff7ed,transparent 58%),
+    linear-gradient(#77ade0,#c2d9ec 33%,#eef0f5 55%,#b7c8db);
 }
 body{height:100dvh}
 body[data-mode=loading] #loading{
@@ -221,7 +194,7 @@ body[data-mode=map] #setup{
 body[data-mode=map]:has(#mapToggle:disabled) #ambience{display:none}
 #mapToggle:enabled:hover,#start:hover{background:#b43619}
 #mapToggle,#start{display:flex;align-items:center;justify-content:center;gap:6px}
-#mapToggle::after,#start::after{content:"";flex:none;width:1em;height:.9em;background:currentColor;
+#mapToggle::after,#start::after,.startActions button::after{content:"";flex:none;width:1em;height:.9em;background:currentColor;
   clip-path:polygon(0 44%,79% 44%,48% 9%,57% 0,100% 50%,57% 100%,48% 91%,79% 56%,0 56%)}
 #planner footer{position:relative}
 #version{position:absolute;right:0;bottom:5px;font-size:11px;line-height:1.2;color:#65697c;font-variant-numeric:tabular-nums}

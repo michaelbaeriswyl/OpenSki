@@ -44,17 +44,19 @@ export function controls(){
 
 // Keep simulation and input on the same timeline. A throttled tab only
 // catches up 120 ms. Discard the gap, keeping the newest input times.
-export function frameClock(){
+export function frameClock({steadyMotion=false}={}){
   const tick=1000/120,epsilon=1e-7;
   let last=0,remaining=0,previous;
+  let cadence=0,offset=0,displayDt=0;
   const keys=['x','z','air','v','t','travel','edge','boardLean','plant','slip','tuck','brake','compress','landing','bank','swing','pitch','descend','inflation','flare'];
   return {
-    reset(now){last=now;remaining=0;previous=null},
+    reset(now){last=now;remaining=0;previous=null;cadence=offset=displayDt=0},
+    get displayDt(){return displayDt},
     // Display a position between the last two fixed ticks. Keep the
     // simulator authoritative for impacts, recovery, touchdown and score.
     present(s,land){
       if(!previous||s.end||s.walk||s.fall||previous.fall)return s;
-      const alpha=Math.min(1,remaining/tick),pose={...s};
+      const alpha=Math.min(1,(remaining+offset)/tick),pose={...s};
       for(const key of keys){
         const from=key==='boardLean'?previous.boardLean??previous.edge:previous[key];
         if(Number.isFinite(s[key])&&Number.isFinite(from))pose[key]=from+alpha*(s[key]-from);
@@ -74,9 +76,25 @@ export function frameClock(){
       last=Math.max(now,last);remaining+=dt;
       while(remaining+epsilon>=tick){
         remaining=Math.max(0,remaining-tick);
-        if(state)previous={...state};
+        // Only the final pair of ticks is presented, even on a slow frame.
+        if(state&&remaining+epsilon<tick)previous={...state};
         if(step(last-remaining+epsilon)===false)break;
       }
+      // Callbacks can alternate early and late around a steady refresh.
+      // Filter only the display time. Never predict beyond the current
+      // simulation tick or rewind the rider. Drop the correction on long gaps.
+      const prior=offset;
+      if(!steadyMotion||!previous||state?.fall||previous.fall||state?.end||state?.walk||dt>=85){
+        cadence=offset=0;
+      }else if(dt>0){
+        if(!cadence)cadence=dt;
+        cadence+=.18*(dt-cadence);
+        // Limit the visual shift to less than half a physics tick.
+        const correction=(prior+cadence-dt)*.91;
+        offset=Math.min(4,tick-remaining,Math.max(-4,-remaining,prior-dt*.5,correction));
+        if(Math.abs(offset)<epsilon)offset=0;
+      }
+      displayDt=Math.max(0,dt+offset-prior)*.001;
       return dt*.001;
     }
   };

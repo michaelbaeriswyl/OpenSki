@@ -5,6 +5,10 @@ import {FullScreenQuad} from 'three/addons/postprocessing/Pass.js';
 // the snow, rider and optics. DOM controls stay outside this pass.
 export function filmGrade(renderer,u){
   const frame={value:null};
+  // Skip neutral adjustments in the fixed game look. Keep the optional
+  // settings available when a different look is supplied at creation.
+  const neutral=u.edGrade.value===1&&u.edSaturation.value===1&&u.edContrast.value===1&&
+    !u.edExposure.value&&!u.edTemp.value;
   const quad=new FullScreenQuad(new ShaderMaterial({
     depthTest:false,depthWrite:false,uniforms:{...u,frame},
     vertexShader:'void main(){gl_Position=vec4(position.xy,0.,1.);}',
@@ -41,9 +45,6 @@ export function filmGrade(renderer,u){
   vec3 current=c;
   c=inputColor;
   {
-
-        float shadow=smoothstep(.03,.33,v)*(1.-smoothstep(.53,.84,v));
-        float light=smoothstep(.58,.88,v)*(1.-smoothstep(.91,1.,v));
         c+=vec3(-.045,-.012,.019)*shadow+vec3(.066,.014,-.047)*light;
         c+=.31*(c-.52)*c*(1.-c);
         c=mix(vec3(luma(c)),c,1.12);
@@ -52,10 +53,12 @@ export function filmGrade(renderer,u){
   }
   c=mix(current,c,edPublicGrade);
  }
+ ${neutral?'':`
  c=mix(inputColor,c,edGrade);
  c=mix(vec3(dot(c,vec3(.2126,.7152,.0722))),c,edSaturation);
  c=(c-.5)*edContrast+.5;
  c*=exp2(edExposure)*vec3(1.+.14*edTemp,1.,1.-.14*edTemp);
+ `}
  gl_FragColor=vec4(c,1.);
       }`
   }));

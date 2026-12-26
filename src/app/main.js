@@ -1,3 +1,4 @@
+import {raceAction,raceMenu} from '../race/menu.js';
 import {forestFill} from '../rendering/forest-fill.js';
 import {settings} from '../rendering/look.js';
 import {defaultDate,defaultHour} from '../rendering/daylight.js';
@@ -71,6 +72,8 @@ async function init(){
   let jacket=document.querySelector('#jackets :checked').value;
   el('jackets').onchange=e=>{jacket=e.target.value};
   selectSport();
+  const friends=RACE_ROUTES&&location.protocol!=='file:'&&
+    !['openski.dev','www.openski.dev'].includes(location.hostname)?raceAction(ride):null;
   el('planner').inert=false;
   // Let players choose the rider and time before the terrain arrives.
   // Keep these choices across retries and unlock the map only when safe.
@@ -108,7 +111,7 @@ async function init(){
   }
   land.crownWidth=settings.crownWidth;
   const mapImage=relief(land),fx=sound(land);
-  const inputs=controls(),clock=frameClock(),budget=renderBudget(),ctx=el('mini').getContext('2d');
+  const inputs=controls(),clock=frameClock({steadyMotion:true}),budget=renderBudget(),ctx=el('mini').getContext('2d');
   const alpine=new URLSearchParams(location.search).get("look")==="alpine";
   let sport,mode,drop,area,draw,s,points=[];
   const resetTouch=touchControls(el('touch'),inputs,()=>mode==='ski');
@@ -193,16 +196,38 @@ async function init(){
     routeInk.lineTo(s.x,s.z);
     points.push([s.x,s.z]);
   }
-  function go(){
+  function release(){
+    resetTouch();inputs.reset();resetPad();
+  }
+  function launch(state){
     delete document.body.dataset.walk;
-    preview.unlock();fx.unlock();s=spawn();setControls();points=[[s.x,s.z]];
+    preview.unlock();fx.unlock();s=state;setControls();points=[[s.x,s.z]];
     routeInk=new Path2D();routeInk.moveTo(s.x,s.z);
     set('ski');budget();draw(s);hud();
-    if(COUNT_RUNS)count(sport);
     // Do not advance the new run by the time spent compiling shaders.
     clock.reset(performance.now());
   }
+  const race=RACE_ROUTES&&friends?raceMenu({
+    home:back,release,invalidate:preview.invalidate,freeze:()=>set('waiting'),
+    launch(session,pose){
+      sport=session.sport;area=[0,0,6000,6000];
+      draw??=view(land,el('mountain'),alpine,undefined,session.hour);
+      launch({...start(land,pose),...pose,sport,jacket:session.id,hour:session.hour,date:defaultDate,race:session});
+    },
+    reset(pose){
+      s={...s,...start(land,pose),...pose};
+      routeInk.moveTo(s.x,s.z);
+      if(mode==='waiting')set('ski');
+      clock.reset(performance.now());
+    }
+  },RACE_ROUTES,plannerUI.relief,friends):null;
+  function go(){
+    if(race?.active)return;
+    launch(spawn());
+    if(COUNT_RUNS)count(sport);
+  }
   function stop(){
+    if(race?.active)return race.pause();
     const paused=!s.end;
     set(paused?'paused':'end');
     el('title').textContent=paused?'Paused':s.end;
@@ -257,6 +282,7 @@ async function init(){
     ctx.globalAlpha=1;ctx.lineWidth=6;ctx.strokeStyle='#ffffffbf';
     ctx.strokeRect(area[0],area[1],area[2]-area[0],area[3]-area[1]);
     ctx.strokeStyle='#dc3619';ctx.stroke(routeInk);
+    race?.map(ctx);
     ctx.restore();
     ctx.strokeStyle='#ffffffb3';ctx.lineWidth=3;ctx.stroke(marks);
     // Rotate the four points with the map while keeping letters upright.
@@ -315,6 +341,7 @@ async function init(){
   el('mountain').addEventListener('webglcontextlost',event=>{
     event.preventDefault();
     lost=true;
+    race?.close();
     set('loading');
     if(about.open)about.close();
     el('loading').classList.add('failed');
@@ -330,13 +357,15 @@ async function init(){
     requestAnimationFrame(frame);
     if(document.hidden)return;
     const before=mode,pad=poll();
-    controller(pad);
+    if(!race?.open)controller(pad);
+    else lastPad=pad;
     if(before!==mode)return;
     if(mode==='map')return preview.frame(now);
     if(mode!=='ski')return;
+    if(race?.active&&!race.tick(s,clock))return;
     const dt=clock.advance(now,time=>{
       const input=inputs.sample(time,sport==='speed'&&!s.launched);
-      if(pad){
+      if(pad&&!race?.open){
         if(!waitForRelease.turn)input.turn||=pad.turn;
         if(!waitForRelease.tuck)input.tuck||=pad.tuck;
         if(!waitForRelease.brake)input.brake||=pad.brake;
@@ -356,10 +385,13 @@ async function init(){
       else stepRun(land,area,s,input,1/120);
       return !s.end;
     },s);
-    draw(clock.present(s,land),dt,budget(dt));hud();
+    draw(clock.present(s,land),clock.displayDt,budget(dt));hud();
     const crash=s.fall?s.fall.speed*s.landing:0;
     fx.update({...s,v:s.v+crash,lean:Math.abs(s.edge)+.8*s.skid+s.tumble},true);
-    if(s.end)stop();
+    if(s.end){
+      if(race?.active)race.recover();
+      else stop();
+    }
   }
   el('retry').onclick=go;
   el('pause').onclick=stop;
@@ -369,6 +401,7 @@ async function init(){
   el('resume').onclick=()=>set('ski');
   el('backToStart').onclick=el('newRun').onclick=back;
   function openRoute(){
+    if(race?.active)return;
     set('route');
     plannerUI.openRoute(s,points);
   }
@@ -383,7 +416,7 @@ async function init(){
     if(mode==='route'&&e.target===el('setup'))resumeRoute();
   };
   window.addEventListener('keydown',e=>{
-    if(mode==='map'||mode==='loading'||e.metaKey||e.ctrlKey||e.altKey)return;
+    if(race?.open||mode==='map'||mode==='loading'||e.metaKey||e.ctrlKey||e.altKey)return;
     const k=e.code;
     if(mode==='route'){
       if(k==='Escape'||k==='KeyM'){
@@ -405,7 +438,7 @@ async function init(){
     else if(mode==='end'&&k==='Escape')back();
   });
   window.addEventListener('keyup',e=>{if(mode==='ski')inputs.change(e.code,false,e.timeStamp)});
-  const interrupt=()=>{if(mode==='ski')stop()};
+  const interrupt=()=>{if(mode==='ski')race?.active?release():stop()};
   window.addEventListener('blur',interrupt);
   window.addEventListener('pagehide',interrupt);
   document.addEventListener('visibilitychange',()=>{if(document.hidden)interrupt()});

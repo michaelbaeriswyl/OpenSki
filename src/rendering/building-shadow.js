@@ -12,7 +12,7 @@ const packDepth=`
 export function buildingShadow(renderer){
   const world=new T.Scene();
   const camera=new T.OrthographicCamera(-span/2,span/2,span/2,-span/2,0,range);
-  const map=new T.WebGLRenderTarget(size,size,{minFilter:T.NearestFilter,magFilter:T.NearestFilter});
+  const map=new T.WebGLRenderTarget(size,size,{format:T.RGFormat,minFilter:T.NearestFilter,magFilter:T.NearestFilter});
   const matrix=new T.Matrix4(),anchor=new T.Vector3(),direction=new T.Vector3();
   const uniforms={buildingDepth:{value:map.texture,register},lightSpace:{value:matrix},buildingShadows:{value:false}};
   const right=new T.Vector3(),up=new T.Vector3(),frustum=new T.Frustum();
@@ -55,9 +55,18 @@ export function buildingShadow(renderer){
       g.index.clearUpdateRanges();
       if(n){g.index.addUpdateRange(0,n);g.index.needsUpdate=true}
     }
+    // The shadow camera can move while the same static casters remain in view.
+    const packed=[];
     pack=()=>{
-      let a=0,b=0;vents.count=0;
+      let count=0,changed=false;
       for(const house of walls)if(frustum.intersectsSphere(house.sphere)){
+        if(packed[count]!==house)changed=true;
+        packed[count++]=house;
+      }
+      if(!changed&&count===packed.length)return count>0&&cap.drawRange.count>0;
+      packed.length=count;
+      let a=0,b=0;vents.count=0;
+      for(const house of packed){
         const {start,end,first,last}=house;
         if(house.chimney){
           const [x,z,y]=house.chimney;
@@ -67,7 +76,11 @@ export function buildingShadow(renderer){
         skin.index.array.set(wallIndex.subarray(start,end),a);a+=end-start;
         cap.index.array.set(roofIndex.subarray(first,last),b);b+=last-first;
       }
-      vents.instanceMatrix.needsUpdate=true;
+      if(vents.count){
+        vents.instanceMatrix.clearUpdateRanges();
+        vents.instanceMatrix.addUpdateRange(0,vents.count*16);
+        vents.instanceMatrix.needsUpdate=true;
+      }
       commit(skin,a);commit(cap,b);
       return b>0;
     };
@@ -94,7 +107,9 @@ export function buildingShadow(renderer){
     if(!uniforms.buildingShadows.value)return;
     const prior=renderer.getRenderTarget(),clear=renderer.getClearColor(new T.Color()),alpha=renderer.getClearAlpha();
     try{
-      renderer.setRenderTarget(map);renderer.setClearColor(0,0);renderer.render(world,camera);
+      // White is beyond the far plane in packed RG depth. No coverage
+      // channel is needed because every building fragment is opaque.
+      renderer.setRenderTarget(map);renderer.setClearColor(0xffffff,1);renderer.render(world,camera);
     }finally{
       renderer.setClearColor(clear,alpha);renderer.setRenderTarget(prior);
     }
@@ -107,9 +122,9 @@ export const buildingGLSL=`
   uniform highp sampler2D buildingDepth;
   uniform mat4 lightSpace;
   float houseHit(ivec2 pixel,float depth){
-    vec3 hit=texelFetch(buildingDepth,pixel,0).rgb;
-    float gap=(depth-dot(hit.rg,vec2(1.,1./255.)))*${range}.;
-    return hit.b*smoothstep(.025,.12,gap);
+    vec2 hit=texelFetch(buildingDepth,pixel,0).rg;
+    float gap=(depth-dot(hit,vec2(1.,1./255.)))*${range}.;
+    return hit.r==1.?0.:smoothstep(.025,.12,gap);
   }
   float buildingShade(vec3 point,float dist){
     if(!buildingShadows||dist>64.)return 0.;

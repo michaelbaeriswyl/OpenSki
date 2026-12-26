@@ -33,7 +33,11 @@ float wingShadow(vec3 point,vec3 lightDir){
   return inflation*edge*(1.-smoothstep(.97,1.02,u))*smoothstep(.85,1.6,t)*smoothstep(0.,.00014,h);
 }
 `;
-export function fabric(){
+// Both wings use the same inflated shape. Keep the topology and UVs
+// shared, but let each wing fold its own positions and normals.
+let inflated;
+export function prepareCanopy(){
+  if(inflated)return;
   const vertices=[],uv=[],tri=[];
   const steps=cells*7,rows=25;
   for(let i=0;i<=steps;i++){
@@ -64,6 +68,16 @@ export function fabric(){
   geo.setAttribute('position',new T.Float32BufferAttribute(vertices,3));
   geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
   geo.setIndex(tri);geo.computeVertexNormals();
+  inflated=geo;
+}
+
+export function fabric(){
+  prepareCanopy();
+  const geo=new T.BufferGeometry();
+  geo.setIndex(inflated.index);
+  geo.setAttribute('uv',inflated.attributes.uv);
+  geo.setAttribute('position',inflated.attributes.position.clone());
+  geo.setAttribute('normal',inflated.attributes.normal.clone());
   return geo;
 }
 

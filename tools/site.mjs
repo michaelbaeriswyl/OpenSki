@@ -61,7 +61,10 @@ if(pack.id!=='schwarzsee'){
   const notices=readFileSync('NOTICES.md','utf8');
   const boundary=notices.indexOf('\n## Schwarzsee\n');
   if(boundary<0)throw Error('Missing boundary for Schwarzsee notices');
-  const code=notices.slice(0,boundary+1);
+  const art=notices.indexOf('\n## Spruce and clothing\n',boundary);
+  const end=notices.indexOf('\n## ',art+1);
+  if(art<0)throw Error('Missing game asset credits');
+  const code=notices.slice(0,boundary)+notices.slice(art,end<0?undefined:end)+'\n';
   writeFileSync(dir+'/NOTICES.md',code+'## Geographic data\n\n    '+pack.name+' · '+pack.credit+'\n    '+pack.source+'\n'+attribution);
 }
 

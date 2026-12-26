@@ -6,7 +6,9 @@ import {transitionGrid,detailEdges} from '../../src/rendering/seams.js';
 // Find outward-facing segments in the actual index buffer. Reject folded
 // triangles, interior holes, non-manifold joints and missing cull patches.
 function inspect(mesh,size=250,perimeter){
-  const {geo,parts}=mesh,pos=geo.attributes.position,indices=geo.index.array.subarray(0,geo.drawRange.count);
+  const {geo,parts}=mesh,pos=geo.attributes.position;
+  const {start,count:length}=geo.drawRange;
+  const indices=geo.index.array.subarray(start,start+length);
   const count=pos.count,edges=new Set(),boundary=[[],[],[],[]];
   let area=0,n=0;
   for(const part of parts){

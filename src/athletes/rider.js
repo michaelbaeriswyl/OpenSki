@@ -1,4 +1,4 @@
-import {clearPole,clearSkis,elbowClearance} from '../rendering/poles.mjs';
+import {clearPole,clearSkis} from '../rendering/poles.mjs';
 import {sleeveShape,tailorSleeve} from './sleeves.js';
 import {restWeight} from './idle.js';
 import {landingFlex,braceSpine,hinge,seatHips,fallLoad} from './knees.js';
@@ -15,7 +15,7 @@ const carbon=0x131820, rubber=0x0a0e12, slate=0x283641, hem=0x88260d, orange=0xf
 
 // A ring describes the width, depth and offset at a given height.
 // Angular variations interrupt the folds around each sleeve and pant leg.
-function fabric(rows,fold,seed,segments=28){
+function clothGeometry(rows,fold,seed,segments){
   const pos=[],tri=[],colors=[];
   rows.forEach(([y,w,d,z=0,tint=1],i)=>{
     for(let j=0;j<segments;j++){
@@ -76,7 +76,8 @@ function fitPelvis(pelvis,supports,brace=0){
 
 // Every sport uses the same clothed rig. Only the pack and equipment
 // change. The flight harness replaces the touring pack.
-export function makeAthlete(scene,shadow,sunDirection,flight=false,touring=!flight){
+export function makeAthlete(scene,shadow,sunDirection,flight=false,touring=!flight,compact=false){
+  const fabric=(rows,fold,seed,segments=28)=>clothGeometry(rows,fold,seed,compact?12:segments);
   const mats=new Map();
   function mesh(p,g,c,x=0,y=0,z=0){
     const cloth=!!g.attributes.color,key=c+(cloth?0x1000000:0);
@@ -114,11 +115,11 @@ export function makeAthlete(scene,shadow,sunDirection,flight=false,touring=!flig
   body.name='shell';head.name='helmet';
   shadow?.(body,[0,.01,0],[0,.38,0],.224);
   shadow?.(head,[0,0,-.025],[0,.05,0],.151);
-  const sphere=new T.SphereGeometry(1,24,16),detail=new T.SphereGeometry(1,12,8);
+  const detail=new T.SphereGeometry(1,12,8),sphere=compact?detail:new T.SphereGeometry(1,24,16);
   function oval(p,c,x,y,z,w,h,d){
     const m=mesh(p,Math.max(w,h,d)<.09?detail:sphere,c,x,y,z);m.scale.set(w,h,d);return m;
   }
-  const box=(p,c,x,y,z,w,h,d,r=.01)=>mesh(p,Math.max(w,h,d)<.10?new T.BoxGeometry(w,h,d):new RoundedBoxGeometry(w,h,d,2,r),c,x,y,z);
+  const box=(p,c,x,y,z,w,h,d,r=.01)=>mesh(p,Math.max(w,h,d)<.10?new T.BoxGeometry(w,h,d):new RoundedBoxGeometry(w,h,d,compact?1:2,r),c,x,y,z);
   function align(m,a,b){
     m.position.copy(a);m.scale.y=a.distanceTo(b);
     const axis=b.clone().sub(a).normalize();
@@ -216,11 +217,14 @@ export function makeAthlete(scene,shadow,sunDirection,flight=false,touring=!flig
     box(thigh,slate,side*(.105+extra),.52,.014,.043,.404,.159,.02);
     box(thigh,carbon,side*(.125+extra),.67,.014,.011,.066,.16);
     const knee=oval(root,bib,0,0,0,.115,.118,.118);
-    const upper=mesh(root,sleeveShape(side),orange),sleeve=group(root);
+    // Opponents share instanced geometry. Move two rigid segments at
+    // each elbow so different riders can push and tuck independently.
+    const upper=compact?limb(orange,.099,.09,side,false):mesh(root,sleeveShape(side),orange);
+    const sleeve=compact?limb(orange,.091,.077,side*3,false):group(root);
     const shoulder=group(root),elbow=group(root);
     shadow?.(upper,[0,0,0],[0,1,0],.090);
     if(!flight)shadow?.(sleeve,[0,0,0],[0,1,0],.0755);
-    sleeve.userData.tailor=tailorSleeve(upper);
+    if(!compact)sleeve.userData.tailor=tailorSleeve(upper);
     const glove=oval(root,rubber,0,0,0,.057,.077,.083);glove.name='glove';
     const cuff=oval(root,carbon,0,0,0,.072,.067,.075);
     cuff.name='glove-cuff';shin.name='shin';thigh.name='thigh';upper.name='upper';sleeve.name='forearm';
@@ -237,8 +241,8 @@ function strokeBend(side,axis,spread=.34){
   return bend.addScaledVector(axis,-bend.dot(axis)).normalize();
 }
 
-export function makeRider(scene,shadow,sunDirection,land,brakeGrip){
-  const {root,body,head,limbs,mesh,box,group,align,shaft}=makeAthlete(scene,shadow,sunDirection,false,!brakeGrip);
+export function makeRider(scene,shadow,sunDirection,land,brakeGrip,compact=false){
+  const {root,body,head,limbs,mesh,box,group,align,shaft}=makeAthlete(scene,shadow,sunDirection,false,!brakeGrip&&!compact,compact);
   const moves=[],legs=[];
   let dynamic;
   const targetJoint=V(),targetWrist=V(),priorTip=V();
@@ -270,7 +274,7 @@ export function makeRider(scene,shadow,sunDirection,land,brakeGrip){
       const inside=side*edge;
       if(stance){
         const target=stance.feet[side<0?0:1];
-        bendSki(target.bend);
+        if(!compact)bendSki(target.bend);
         foot.position.copy(target.position).applyQuaternion(balance);
         foot.quaternion.copy(target.rotation).premultiply(balance);
         ankle.set(0,.156,.008).applyQuaternion(foot.quaternion).add(foot.position);
@@ -303,7 +307,7 @@ export function makeRider(scene,shadow,sunDirection,land,brakeGrip){
       const sh=shoulder.position.copy(V(side*halfSpan,body.userData.down?.374:.405,0).applyQuaternion(body.quaternion).add(body.position));
       if(brakeGrip){
         const hand=glove.position,el=elbow.position;
-        brakeGrip(side,sh,el,hand,root,s);
+        brakeGrip(side,sh,el,hand,root,s,body.quaternion);
         if(dynamic)braceArm(sh,el,hand,fall.doll.weight);
         align(upper,sh,el);align(sleeve,el,hand);cuff.position.lerpVectors(el,hand,.845);
         return hand.clone().applyQuaternion(root.quaternion);
@@ -594,7 +598,9 @@ export function makeRider(scene,shadow,sunDirection,land,brakeGrip){
         body.position.y-=.032;
         body.position.z-=.042;
         body.rotation.x-=.147;
+        body.rotation.y-=.23;
         head.rotation.x+=.12;
+        head.rotation.y-=.22;
       }
       body.position.y+=0.0737*ease;
       body.position.z-=0.099*ease;

@@ -160,13 +160,18 @@ export function settle(w,ground){
   };
 }
 
+// Shared UVs have identical, read-only fold patterns in both sports.
+const foldPatterns=new WeakMap();
+
 // Always deform from the inflated mesh. Restore it when a cached actor
 // launches again, even if the player restarted halfway through a landing.
 export function fabricPose(geometry){
   const {position,uv}=geometry.attributes,original=position.array.slice(),point=new Vector3();
-  // Only the suspension anchors have variable coordinates. Cache the
-  // fold pattern of each cloth vertex once per wing.
-  const patterns=Array.from({length:position.count},(_,i)=>folds(uv.getX(i),uv.getY(i)));
+  let patterns=foldPatterns.get(uv);
+  if(!patterns){
+    patterns=Array.from({length:position.count},(_,i)=>folds(uv.getX(i),uv.getY(i)));
+    foldPatterns.set(uv,patterns);
+  }
   let active=false,settled;
   return (shape,w)=>{
     if(w&&w===settled)return;

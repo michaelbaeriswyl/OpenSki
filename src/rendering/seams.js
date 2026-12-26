@@ -55,13 +55,15 @@ function pattern(step,fine){
     }
   }
   // Even the densest 10 m tile has fewer than 1,100 vertices.
-  const layout={points,groups:Array.from(patches.values(),a=>Uint16Array.from(a))};
+  // Bounds only need each vertex once, even when six triangles share it.
+  const groups=Array.from(patches.values(),a=>Uint16Array.from(a));
+  const layout={points,groups,vertices:groups.map(g=>Uint16Array.from(new Set(g)))};
   cache.set(key,layout);
   return layout;
 }
 
 export function transitionGrid(x,z,step,height,fine=0){
-  const {points,groups}=pattern(step,fine);
+  const {points,groups,vertices}=pattern(step,fine);
   const pos=new T.BufferAttribute(new Float32Array(points.length*3),3);
   for(let i=0;i<points.length;i++){
     const [u,v]=points[i];
@@ -70,12 +72,12 @@ export function transitionGrid(x,z,step,height,fine=0){
   const geo=new T.BufferGeometry().setAttribute('position',pos);
   const indices=new Uint16Array(groups.reduce((n,g)=>n+g.length,0)),p=new T.Vector3();
   let offset=0;
-  const parts=groups.map(group=>{
+  const parts=groups.map((group,k)=>{
     const box=new T.Box3();
-    for(const i of group)box.expandByPoint(p.fromBufferAttribute(pos,i));
+    for(const i of vertices[k])box.expandByPoint(p.fromBufferAttribute(pos,i));
     indices.set(group,offset);offset+=group.length;
-    // Batching rebases each patch's indices in place.
-    return {box,indices:group.slice()};
+    // Only the batched 25 m meshes rebase indices in place.
+    return {box,indices:step===25?group.slice():group};
   });
   geo.setIndex(new T.BufferAttribute(indices,1));
   return {geo,parts};

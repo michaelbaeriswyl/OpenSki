@@ -8,13 +8,15 @@ export function contours(faces){
   const pending=new Map(),seen=new Set(),creases=[];
   const point=([x,z,y])=>new T.Vector3(x,y,z);
   for(const face of faces){
-    const id=face.map(String).sort().join('/');
+    // Reuse the survey coordinate strings for both incident edges.
+    const keys=face.map(String),id=keys.slice().sort().join('/');
     if(seen.has(id))continue;
     seen.add(id);
     const vertices=face.map(point),plane=new T.Plane().setFromCoplanarPoints(...vertices);
     if(plane.normal.y<0)plane.negate();
     for(let i=0;i<3;i++){
-      const ends=[face[i],face[(i+1)%3]],key=ends.map(String).sort().join('/');
+      const next=(i+1)%3,ends=[face[i],face[next]],aKey=keys[i],bKey=keys[next];
+      const key=aKey<bKey?aKey+'/'+bKey:bKey+'/'+aKey;
       const opposite=vertices[(i+2)%3],other=pending.get(key);
       if(!other){pending.set(key,{ends,plane,opposite});continue}
       pending.delete(key);
@@ -54,6 +56,24 @@ function roofTiles(roofs){
     return true;
   }
   while(!pack())scale*=.9;
+  // Cache a rounded byte only where the whole interval rounds to it.
+  // Eaves and valleys are monotone. Ridges have one turning point.
+  const profiles={
+    ridge:d=>119*Math.exp(-6*d)-35*Math.exp(-1.6*d),
+    eave:d=>33*Math.exp(-2.4*d),
+    valley:d=>-118*Math.exp(-3.7*d)
+  };
+  const steps=4096,uncertain=127,table={};
+  for(const [kind,profile] of Object.entries(profiles)){
+    const values=table[kind]=new Int8Array(Math.ceil(1.44*steps));
+    let a=Math.round(profile(0));
+    for(let i=0;i<values.length;i++){
+      const b=Math.round(profile((i+1)/steps));
+      values[i]=a===b?a:uncertain;
+      a=b;
+    }
+  }
+  table.ridge[Math.floor(steps*Math.log((119*6)/(35*1.6))/(6-1.6))]=uncertain;
   let cursor=0;
   function paint(){
     const tile=tiles[cursor++],{u,v,i}=tile;
@@ -62,17 +82,16 @@ function roofTiles(roofs){
       const X=x*scale+u,Z=z*scale+v,dx=(a-x)*scale,dz=(b-z)*scale;
       const l=dx*dx+dz*dz;
       if(l<1)continue;
-      const r=Math.ceil(scale*1.2);
+      const r=Math.ceil(scale*1.2),values=table[kind],profile=profiles[kind];
       for(let j=Math.floor(Z+Math.min(0,dz))-r;j<=Z+Math.max(0,dz)+r;j++){
         for(let k=Math.floor(X+Math.min(0,dx))-r;k<=X+Math.max(0,dx)+r;k++){
           const px=k+.5-X,pz=j+.5-Z,t=T.MathUtils.clamp((px*dx+pz*dz)/l,0,1);
           const d=((px-t*dx)**2+(pz-t*dz)**2)/scale**2;
           if(d>1.44)continue;
-          const value=kind==='ridge'?119*Math.exp(-6*d)-35*Math.exp(-1.6*d):
-            kind==='eave'?33*Math.exp(-2.4*d):-118*Math.exp(-3.7*d);
+          const value=values[Math.floor(d*steps)];
           // Compare at the stored precision. At equal magnitude keep
           // the darker crease so intersecting strokes commute.
-          const index=j*n+k,previous=data[index]-128,next=Math.round(value);
+          const index=j*n+k,previous=data[index]-128,next=value===uncertain?Math.round(profile(d)):value;
           if(Math.abs(next)>Math.abs(previous)||next===-previous&&next<0)data[index]=128+next;
         }
       }

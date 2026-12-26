@@ -1,17 +1,29 @@
 import * as T from 'three';
+import {staticTexture} from './static-texture.js';
 
 // A narrow cylindrical strip per lift station. Store surface slopes and
 // spruce coverage rather than a midday image, so the same strip can be lit
 // throughout the day. A depth buffer keeps trees behind the ridge invisible.
 export function glassField(land,sites){
   const w=2048,h=304,rows=Math.max(1,sites.size);
+  const stations=[];
+  for(const site of sites.values()){
+    site.glassRow=stations.length;
+    stations.push({x:site.x,y:site.y,z:site.z});
+  }
+  const tex=staticTexture(w,h*rows,T.RGBAFormat,()=>glassPixels(land,stations,w,h,rows));
+  tex.wrapS=T.RepeatWrapping;
+  tex.magFilter=tex.minFilter=T.LinearFilter;
+  tex.needsUpdate=true;
+  return {tex,rows};
+}
+
+function glassPixels(land,stations,w,h,rows){
   const pixels=new Uint8Array(w*h*rows*4),depth=new Float32Array(w*h);
   const tau=2*Math.PI;
-  let row=0;
-  for(const site of sites.values()){
+  for(const [row,site] of stations.entries()){
     const {x,z}=site,y=site.y+4.5;
-    site.glassRow=row;
-    const start=row++*w*h;
+    const start=row*w*h;
     depth.fill(Infinity);
     for(let u=0;u<w;u++){
       const a=tau*((u+.5)/w-.5),dx=Math.cos(a),dz=Math.sin(a);
@@ -60,11 +72,7 @@ export function glassField(land,sites){
       }
     }
   }
-  const tex=new T.DataTexture(pixels,w,h*rows);
-  tex.wrapS=T.RepeatWrapping;
-  tex.magFilter=tex.minFilter=T.LinearFilter;
-  tex.needsUpdate=true;
-  return {tex,rows};
+  return pixels;
 }
 
 export const reflectedAlps=`

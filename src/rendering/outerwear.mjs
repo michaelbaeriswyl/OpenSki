@@ -13,39 +13,27 @@ export function outerwear(mount,board,opt) {
   const body=mount.getObjectByName('shell')
   const pack=body.getObjectByName('touring-pack')
   const straps=body.children.filter(m=>m.name==='pack-strap')
-  const panels=body.children.filter(m=>m.isMesh&&m.geometry.attributes.color&&
+  const coat=body.children.find(m=>m.isMesh&&m.geometry.attributes.color&&
     m.geometry.attributes.position.getY(0)<.18&&['jacket','trim'].includes(m.material.name))
   const seat=body.children.find(m=>m.material?.color.getHex()===0x192831)
-  const webbing={value:1}
-  const coat=panels[0].material,previous=coat.onBeforeCompile
-  coat.onBeforeCompile=function(shader,renderer){
-    previous.call(this,shader,renderer)
-    shader.uniforms.wearingPack=webbing
-    shader.fragmentShader='uniform float wearingPack;\n'+shader.fragmentShader
-      .replace('.19*creases-.082*abs(creases)', '.12*creases-.056*abs(creases)')
-      .replace('float web=','float web=wearingPack*')
-      .replace('float bridge=','float bridge=wearingPack*')
-      .replace('float buckle=','float buckle=wearingPack*')
-  }
-
   const drape=tension(board)
-  const shell=skiShell(mount,body,panels[0],opt,board)
+  const shell=skiShell(mount,body,coat,opt,board)
   fitPants(mount,seat,board)
   const bendKnees=kneePanels(mount,board)
-  const cloth=panels.slice(0,1).map(({geometry})=>{
-    const p=geometry.attributes.position,rest=shell.shape,weights=[]
+  function hem(){
+    const p=coat.geometry.attributes.position,rest=shell.shape,weights=[]
     for(let i=0;i<p.count;i++){
       const y=rest[3*i+1]
       if(y>=.215)continue
       // Precompute the extra room across the lower front panels.
       const loft=shell.coeff[i].ease
-      weights.push([i,1-smoothstep(y,-.06,.215),1-smoothstep(y,-.11,.095),Math.sin(38*y+9*p.getX(i)),Math.sin(13*p.getX(i)+27*y),loft,
-        smoothstep(rest[3*i+2],.025,.145)*(1-smoothstep(y,-.10,.15))])
+      weights.push(i,1-smoothstep(y,-.06,.215),1-smoothstep(y,-.11,.095),Math.sin(38*y+9*p.getX(i)),Math.sin(13*p.getX(i)+27*y), .24*loft-.021*smoothstep(rest[3*i+2],.025,.145)*(1-smoothstep(y,-.10,.15)))
     }
-    return {geometry,p,rest,weights}
-  })
-  const posed=new Uint8Array(shell.shape.length/3)
-  for(const [i] of cloth[0].weights)posed[i]=1
+    return {p,rest,weights:new Float64Array(weights)}
+  }
+  const cloth=hem(),posed=new Uint8Array(shell.shape.length/3)
+  const stride=6
+  for(let j=0;j<cloth.weights.length;j+=stride)posed[cloth.weights[j]]=1
   const thighs=mount.getObjectsByProperty('name','thigh').map(m=>{
     const p=m.geometry.attributes.position,indices=[]
     // The creased knee crosses several different heights on one ring.
@@ -90,14 +78,14 @@ export function outerwear(mount,board,opt) {
       ripples[i]=smoothstep(y,.16,.31)*(1-smoothstep(y,.55,.78))*Math.sin(19*y+12*x+8*z)
     }
     free.fill(1)
-    return {m,p,kneeEnd,free,room,gather,indices,bridge:new Float32Array(bridges),ripples,rest:p.array.slice()}
+    const rest=p.array.slice(),stride=kneeEnd/4*3
+    return {m,p,kneeEnd,free,room,gather,indices,bridge:new Float32Array(bridges),ripples,rest,kneeRest:rest.subarray(stride*8,stride*11)}
   })
   const pelvis=new Quaternion().setFromAxisAngle(new Vector3(0,1,0),board?-Math.PI/2:0)
   const frame=new Quaternion(),inv=new Quaternion(),local=new Quaternion(),axis=new Vector3(1,0,0)
   const v=new Vector3(),tilt=new Quaternion(),fromLeg=new Matrix4(),toLeg=new Matrix4(),toHip=new Matrix4()
   if(pack)pack.visible=opt.backpack
   for(const strap of straps)strap.visible=opt.backpack
-  webbing.value=+opt.backpack
   return (s,dt)=>{
     const collapse=s.fall?.drop??0
     frame.copy(pelvis).slerp(body.quaternion,collapse)
@@ -116,9 +104,11 @@ export function outerwear(mount,board,opt) {
     seat.quaternion.copy(local)
     seat.position.set(0,-.143,0).applyQuaternion(local)
     seat.scale.set(board?.164:.155,.112,.102)
-    for(const {geometry,p,rest,weights} of cloth){
-      for(const [i,w,drop,crease,bias,loft,seatEase] of weights){
-        const x=rest[i*3],y=rest[i*3+1],z=rest[i*3+2]+foldOver*(.24*loft-.021*seatEase)
+    {
+      const {p,rest,weights}=cloth
+      for(let j=0;j<weights.length;j+=stride){
+        const i=weights[j],w=weights[j+1],drop=weights[j+2],crease=weights[j+3],bias=weights[j+4]
+        const x=rest[i*3],y=rest[i*3+1],z=rest[i*3+2]+foldOver*weights[j+5]
         // Ease over the outside thigh. The low back stays over the seat.
         v.set(x*(board?1.04+drop*(.078+ease):.985+drop*(ease*.65+.023)),y-drop*(board?.02:.024),z*(board?1.10+.11*drop:1.05+.084*drop)-.009)
           .applyQuaternion(local)
@@ -140,14 +130,14 @@ export function outerwear(mount,board,opt) {
     toHip.setPosition(v)
     if(bendKnees)bendKnees()
     let side=-1
-    for(const {m,p,kneeEnd,free,room,gather,indices,bridge,rest,ripples} of thighs){
+    for(const {m,p,kneeEnd,free,room,gather,indices,bridge,rest,ripples,kneeRest} of thighs){
       m.updateMatrix()
       fromLeg.multiplyMatrices(toHip,m.matrix)
       toLeg.copy(fromLeg).invert()
       // Ease the thigh transition before tucking the belt under the jacket.
       if(bendKnees){
         const step=kneeEnd/4*3,xyz=p.array
-        for(let i=step*8;i<step*11;i++)xyz[i]=rest[i]
+        xyz.set(kneeRest,step*8)
         for(let i=step*7;i<step*10;i++){
           xyz[i]+=.275*(xyz[i-step]+xyz[i+step]-2*xyz[i])
         }
@@ -173,6 +163,7 @@ export function outerwear(mount,board,opt) {
         const tuck=board?smoothstep(v.y,-.314,-.189)*gather[i]
           :smoothstep(v.y,legCut[15]-.055,-.189)
         if(bendKnees)free[i]=1-smoothstep(v.y,-.257,-.208)
+        if(!tuck&&!drapeIn){p.setXYZ(i,x,y,z);continue}
         const inner=smoothstep(v.y,-.153,-.055)
         const belt=state?state.gather*smoothstep(v.y,-.14,-.025):0
         const loosen=allowance*(1-smoothstep(v.y,-.303,-.185))

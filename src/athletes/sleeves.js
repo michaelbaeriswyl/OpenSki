@@ -45,7 +45,6 @@ export function sleeveShape(side){
 export function tailorSleeve(upper){
   const g=upper.geometry,p=g.attributes.position,c=g.attributes.cut;
   const inv=new T.Quaternion(),axis=new T.Vector3();
-  const vertical=new T.Vector3(),around=new T.Vector3(),point=new T.Vector3();
   const normals=g.attributes.normal;
   return (elbow,wrist)=>{
     // Work in upper arm space. Carry the cloth frame around the elbow
@@ -93,13 +92,16 @@ export function tailorSleeve(upper){
     p.needsUpdate=true;
     // Cross the two directions of the weave once per vertex. The wrap
     // shares normals around the whole sleeve, including the elbow.
-    for(let k=0;k<p.count;k++){
-      const j=k%sides;
-      const prev=k<sides?k:k-sides,next=k+sides>=p.count?k:k+sides;
-      vertical.fromBufferAttribute(p,next).sub(point.fromBufferAttribute(p,prev));
-      around.fromBufferAttribute(p,j===sides-1?k-j:k+1).sub(point.fromBufferAttribute(p,j?k-1:k+sides-1));
-      vertical.cross(around).normalize();
-      normals.setXYZ(k,vertical.x,vertical.y,vertical.z);
+    const a=p.array,n=normals.array,stride=sides*3;
+    for(let k=0;k<a.length;k+=3){
+      const col=k%stride;
+      const down=k<stride?k:k-stride,up=k+stride>=a.length?k:k+stride;
+      const left=col?k-3:k+stride-3,right=col===stride-3?k-stride+3:k+3;
+      const x=a[up]-a[down],y=a[up+1]-a[down+1],z=a[up+2]-a[down+2];
+      const u=a[right]-a[left],v=a[right+1]-a[left+1],w=a[right+2]-a[left+2];
+      const nx=y*w-z*v,ny=z*u-x*w,nz=x*v-y*u;
+      const scale=1/(Math.sqrt(nx*nx+ny*ny+nz*nz)||1);
+      n[k]=nx*scale;n[k+1]=ny*scale;n[k+2]=nz*scale;
     }
     normals.needsUpdate=true;
   };

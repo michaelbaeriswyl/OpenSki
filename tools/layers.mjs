@@ -4,6 +4,15 @@ import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
 import {compactGrid} from './elevation.mjs';
 
+// The game and its hosted assets are packaged in the same process.
+// readPack verifies both survey digests before each packaging step.
+let lighting;
+function skyLayer(pack){
+  const key=[pack.layers.height.sha256,pack.layers.trees.sha256,pack.heightOffset??0].join(':');
+  if(lighting?.key!==key)lighting={key,layer:pin('lighting',null,gzipSync(skyGrid(pack),{level:9}))};
+  return lighting.layer;
+}
+
 // Both builds decode identical bytes. A hosted layer has its own cache key
 // and a full digest pinned inside the game script.
 export function mountainLayers(pack) {
@@ -19,7 +28,7 @@ export function mountainLayers(pack) {
   }
   const features=readFileSync(pack.layers.features.path);
   layers.push(pin('structures',null,gzipSync(features,{level:9})));
-  layers.push(pin('lighting',null,gzipSync(skyGrid(pack),{level:9})));
+  layers.push(skyLayer(pack));
   return layers;
 }
 

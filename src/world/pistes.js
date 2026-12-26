@@ -27,7 +27,9 @@ export function pisteField(){
     for(let j=b;j<d;j++)for(let i=a;i<c;i++){
       const X=i*2+left+1-x,Z=j*2+top+1-z;
       const t=Math.min(1,Math.max(0,(X*dx+Z*dz)/len));
-      const dist=Math.hypot(X-dx*t,Z-dz*t);
+      const mx=X-dx*t,mz=Z-dz*t;
+      if(mx*mx+mz*mz>16*16)continue;
+      const dist=Math.hypot(mx,mz);
       values[i+j*W]=Math.max(values[i+j*W],Math.round(255*(1-dist/16)));
     }
   });

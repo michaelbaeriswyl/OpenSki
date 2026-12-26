@@ -27,12 +27,16 @@ export function terrain(deltas,horizon,water,canopy,features,prepare){
   const dem=decodeHeights(deltas,mountain.heightOffset);
   function far(x,z){
     const a=clamp((x+27000)/50,0,1199.999),b=clamp((z+27000)/50,0,1199.999);
-    const i=Math.floor(b)*1201+Math.floor(a),u=a%1,v=b%1;
+    const col=Math.floor(a),row=Math.floor(b);
+    const i=row*1201+col,u=a-col,v=b-row;
     return (horizon[i]*(1-u)+horizon[i+1]*u)*(1-v)+(horizon[i+1201]*(1-u)+horizon[i+1202]*u)*v;
   }
   function height(x,z){
     const a=clamp((x-1)*.5,0,2998.99999),b=clamp((z-1)*.5,0,2998.99999);
-    const i=Math.floor(b)*3000+Math.floor(a),u=a%1,v=b%1;
+    const col=Math.floor(a),row=Math.floor(b);
+    const i=row*3000+col,u=a-col,v=b-row;
+    // Full-detail tiles sample the survey grid at exact vertices.
+    if(u===0&&v===0)return .1*dem[i];
     // Same diagonal as the near terrain mesh.
     return .1*(u+v<1?dem[i]*(1-u-v)+dem[i+1]*u+dem[i+3000]*v:
       dem[i+3001]*(u+v-1)+dem[i+1]*(1-v)+dem[i+3000]*(1-u));
@@ -73,12 +77,11 @@ export function terrain(deltas,horizon,water,canopy,features,prepare){
     if(trees[i])continue;
     const left=2*(i%500),top=2*Math.floor(i/500);
     const k=left+1000*top;
-    let peak=k,support=0;
-    for(const j of [k,k+1,k+1000,k+1001]){
-      if(canopy[j]>=4)support++;
-      if(canopy[j]>canopy[peak])peak=j;
-    }
-    const h=canopy[peak];
+    const nw=canopy[k],ne=canopy[k+1],sw=canopy[k+1000],se=canopy[k+1001];
+    const support=(nw>=4)+(ne>=4)+(sw>=4)+(se>=4);
+    const h=Math.max(nw,ne,sw,se);
+    // Keep the first cell on ties, in survey order.
+    const peak=h===nw?k:h===ne?k+1:h===sw?k+1000:k+1001;
     if(support<2||h<6)continue;
     const x=6*(peak%1000)+2+random()*2,z=6*Math.floor(peak/1000)+2+random()*2;
     if(lake(x,z)||building(x,z,true)||poles.some(([a,b])=>(a-x)**2+(b-z)**2<4))continue;

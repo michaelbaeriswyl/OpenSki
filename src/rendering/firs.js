@@ -115,7 +115,7 @@ function silhouette(branch,random){
   const tex=new T.CanvasTexture(c);tex.colorSpace=T.SRGBColorSpace;return tex;
 }
 
-export function crown(random,sideSprays=false){
+export function crown(random){
   const pos=[],uv=[],index=[],col=[],roots=[],tips=[];
   for(let j=0;j<20;j++){
     const f=j/20,theta=random()*6;
@@ -137,27 +137,6 @@ export function crown(random,sideSprays=false){
       // Fade against the painted spine (5 to 427 px). The remaining
       // width carries the sprays of needles beyond that spine.
       const tip=width*422/512;
-      // Two pairs of short sprays emerge from each long bough. Reuse the
-      // parent segment for the camera fade and per-tree branch variations.
-      if(sideSprays){
-        for(let q=0;q<4;q++){
-          const along=q<2?.28:.70;
-          const angle=a+(q%2?1:-1)*(1.19+.21*Math.sin(a*4+j));
-          const side=width*.49,start=pos.length/3;
-          for(const [u,v] of [[0,0],[1,0],[1,1],[0,1]]){
-            const rise=(v-.59)*side*.89,len=side*(u-.06);
-            pos.push(dx*tip*along+Math.cos(angle)*len,y-drop*along-.38*len+rise+.022*width,
-              dz*tip*along+Math.sin(angle)*len);
-            const variant=(j+b+q)%4;
-            uv.push((variant%2+u)*.5,((variant>>1)+v)*.5);
-            const shade=light*(.36+.37*u+.4*v);
-            col.push(shade*.88,shade*.96,shade);
-            roots.push(0,y,0);tips.push(dx*tip,y-drop,dz*tip);
-          }
-          index.push(start,start+1,start+2,start+2,start+3,start);
-        }
-        continue;
-      }
       const first=pos.length/3;
       for(const [u,v] of [[0,0],[1,0],[1,1],[0,1]]){
         roots.push(0,y,0);tips.push(dx*tip,y-drop,dz*tip);
@@ -178,9 +157,6 @@ export function crown(random,sideSprays=false){
   for(const [key,data,n] of [['position',pos,3],['uv',uv,2],['color',col,3],['twigRoot',roots,3],['twigTip',tips,3]])
     g.setAttribute(key,new T.Float32BufferAttribute(data,n));
   g.setIndex(index);g.computeVertexNormals();
-  const layer=new Float32Array(pos.length/3);
-  if(sideSprays)layer.fill(1);
-  g.setAttribute("sideSpray",new T.BufferAttribute(layer,1));
   return g;
 }
 
@@ -234,6 +210,8 @@ function cardVisibility(mesh,list){
     indices.push(i);
   }
   const matrices=mesh.instanceMatrix,colors=mesh.instanceColor;
+  matrices.setUsage(T.DynamicDrawUsage);
+  colors.setUsage(T.DynamicDrawUsage);
   // Pack once in bin order so a visibility change copies whole spans.
   const frames=new Float32Array(matrices.array.length),tints=new Float32Array(colors.array.length);
   let offset=0;
@@ -251,23 +229,30 @@ function cardVisibility(mesh,list){
   }
   mesh.frustumCulled=false;
   return (frustum,camera)=>{
-    let dirty=false;
+    let dirty=false,first=0;
     for(const bin of bins.values()){
       const show=frustum.intersectsBox(bin.box)&&Math.max(0,bin.box.min.x-camera.x,camera.x-bin.box.max.x)**2+
         Math.max(0,bin.box.min.z-camera.z,camera.z-bin.box.max.z)**2<1151**2;
       if(show!==bin.show){bin.show=show;dirty=true}
+      if(!dirty&&show)first+=bin.count;
     }
     if(!dirty)return;
     let n=0;
     for(const b of bins.values())if(b.show){
-      matrices.array.set(b.matrices,16*n);
-      colors.array.set(b.colors,3*n);
+      if(n>=first){
+        matrices.array.set(b.matrices,16*n);
+        colors.array.set(b.colors,3*n);
+      }
       n+=b.count;
     }
     mesh.count=n;
+    if(first===n)return;
     for(const attr of [matrices,colors]){
+      // Include any unsent prefix from a previously hidden batch.
+      const start=Math.min(first*attr.itemSize,attr.updateRanges[0]?.start??Infinity);
       attr.clearUpdateRanges();
-      if(n){attr.addUpdateRange(0,mesh.count*attr.itemSize);attr.needsUpdate=true}
+      attr.addUpdateRange(start,n*attr.itemSize-start);
+      attr.needsUpdate=true;
     }
   };
 }

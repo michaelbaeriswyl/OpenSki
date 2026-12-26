@@ -1,3 +1,4 @@
+import {raceView} from '../race/view.js';
 import {snowShadows} from './snow-shadows.js';
 import {bushes} from './bushes.js';
 import {settings,uniforms} from './look.js';
@@ -20,7 +21,7 @@ import {chaseCamera,speedCamera,flightDrop} from './chase.js';
 import {sprayLight} from './spray-light.js';
 import {equipmentPose,jumpPose} from "../athletes/equipment.js";
 import {daylight,defaultHour,defaultDate} from './daylight.js';
-import {forestLight,distantHorizon,markOpen} from './tree-shade.js';
+import {forestLight,forestDelay} from './tree-shade.js';
 import {glassRider} from './glass.js';
 import {paintJacket} from '../athletes/outfit.js';
 import {optics} from './flare.js';
@@ -29,7 +30,7 @@ import * as T from 'three';
 import {makeSpeed} from '../athletes/speed.js';
 import {makeBoard} from '../athletes/board.js';
 import {wingOffset} from '../physics/flight.js';
-import {makeWing,wingShadowGLSL} from '../athletes/wing.js';
+import {makeWing,prepareCanopy,wingShadowGLSL} from '../athletes/wing.js';
 import {makeRider} from '../athletes/rider.js';
 import {runningBases} from './track-front.js';
 import {bakeSky,expandSky} from './sky-data.js';
@@ -51,7 +52,14 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
   const eveningFog=alpine?0x657592:0xb4b5c6;
   scene.fog=new T.FogExp2(eveningFog,.00042);
   const firstSun=daylight(initialHour,defaultDate,opt).direction;
-  const mask=horizon(land,0,firstSun),rig=shadowRig(),flare=optics(scene,land);
+  const distant=new Uint8Array(land.dem.length);
+  const branchField=opt.treeShadows?new Uint8Array(land.dem.length):null;
+  function horizons(dir,output){
+    const branch=branchField&&{mask:branchField,delay:156*Math.max(Math.abs(dir.x),Math.abs(dir.z))/Math.hypot(dir.x,dir.z)};
+    return horizon(land,0,dir,output,{mask:distant,delay:forestDelay(dir)},branch);
+  }
+  const mask=horizons(firstSun);
+  const rig=shadowRig(),flare=optics(scene,land);
   const transfer=new T.DataTexture(land.lightGrid?expandSky(land.lightGrid):bakeSky(land),375,375,T.RGBAFormat);
   transfer.magFilter=transfer.minFilter=T.LinearFilter;
   transfer.needsUpdate=true;
@@ -60,18 +68,27 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
   let hour,date,dir=firstSun;
   const structures=structureShadows(renderer,scene);
   Object.assign(rig.uniforms,structures.uniforms);
-  const forest=forestLight(land,firstSun);
+  const forest=forestLight(land,firstSun,distant,opt.treeShadows);
   const sunlight=actorLight(land,forest,sky.sun,mask);
   const {visibility}=sunlight.uniforms;
-  const tiles=landscape(scene,land,mask,rig,forest,sky,alpine),trees=objects(scene,land,forest.firProfile,sky,forest.distant,tiles.surface.uniforms,tiles.surface,multisampled);
-  const branches=branchShadows(renderer,scene,land,horizon,"coord=uv;vec2 habit=2.*fract(vec2(dot(instanceMatrix[3].xz,vec2(.1027,.0593)),dot(instanceMatrix[3].xz,vec2(.1741,.0851))))-1.;float phase=fract(dot(instanceMatrix[3].xz,vec2(.0791,.1367)));\n          float reach=.91+.18*fract(phase+dot(twigTip,vec3(3.7,9.1,5.3)));\n          vec3 root=twigRoot;\n          root.y+=(-.018+.101*habit.y)*(1.-root.y);\n          float taper=1.+.63*(twigRoot.y-.43)*habit.x;\n          float cant=sin(76.*root.y+habit.x*8.)*(1.-root.y);\n          root.y+=.013*cant;\n          root.xz*=1.+.16*cant;\n          vec3 shape=vec3(taper,1.+.18*habit.x+.11*cant,taper);\n          transformed=root+reach*shape*(transformed-twigRoot);\n          ");
-  Object.assign(tiles.surface.uniforms,branches.uniforms);
-  Object.assign(sunlight.uniforms,branches.uniforms);
-  const shrubs=bushes(scene,land,tiles.surface.uniforms,undefined,alpine,branches.world);
+  const tiles=landscape(scene,land,mask,rig,forest,sky,alpine);
   const light=new T.DirectionalLight(0xffc293,3.1);
   light.position.copy(sun);
   const fill=new T.HemisphereLight(0xeff4ff,0xb0bcdd,2.1);
   scene.add(light,fill);
+  // Start linking the shared terrain program while building the scenery.
+  // Compile a single tile with the lights used by the main pass.
+  const tile=scene.children.find(o=>o.material===tiles.surface);
+  if(tile)renderer.compile(tile,camera,scene);
+  // Upload the static terrain textures once their data is ready.
+  for(const key of ['field','groom','lakeMask','streets','historySnow','relief','grain']){
+    renderer.initTexture(tiles.surface.uniforms[key].value);
+  }
+  const trees=objects(scene,land,forest.firProfile,sky,forest.distant,tiles.surface.uniforms,tiles.surface,multisampled);
+  const branches=branchShadows(renderer,scene,land,branchField,structures.target);
+  Object.assign(tiles.surface.uniforms,branches.uniforms);
+  Object.assign(sunlight.uniforms,branches.uniforms);
+  const shrubs=bushes(scene,land,tiles.surface.uniforms,undefined,alpine,branches.world);
   function setTime(next=defaultHour,day=defaultDate){
     if(next===hour&&day===date)return;
     sampleHour=undefined;
@@ -88,30 +105,38 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
     scene.fog.color.setHex(eveningFog).lerp(new T.Color(0xb9d7f4),clear);
     fill.intensity=2.1+.22*clear;
     if(!moved)return;
-    // Only rebuild the two horizon fields when selecting a new time.
-    horizon(land,0,dir,mask);
-    const far=forest.distant.value;
-    distantHorizon(land,dir,far.image.data);far.needsUpdate=true;
-    markOpen(forest.stems.value,land.trees,dir);
+    // Only rebuild the horizon fields when selecting a new time.
+    horizons(dir,mask);
+    branches.invalidate();
+    forest.distant.value.needsUpdate=true;
+    forest.stems.relight(dir);
     tiles.updateLight(mask);
   }
   const snowSamples=sprayLight(renderer,camera,tiles.surface,land.height);
   let sampleHour;
-  const spray=trail(scene,land.height,random,snowSamples,tiles.deform,snowContact(land,tiles.surface));
+  const contact=snowContact(land,tiles.surface);
+  const spray=trail(scene,land.height,random,snowSamples,tiles.deform,contact);
   const roots=baseSnow(scene,land,tiles.surface);
   const snowCast=snowShadows(scene,tiles.surface,camera.position);
   const tracks=scene.children.filter(o=>o.name==='Cut track');
   lightTracks(tracks,values.edTrackLight,sky);
   const actors=new Map();
   let mount,animate,current;
-  // Lazily create each athlete. Only the active model and its shadow
-  // capsules are attached, even when switching in the same WebGL context.
+  // A prepared athlete stays detached until selected. Only the active
+  // model and its shadow capsules belong to the scene.
   function select(sport){
     if(current===sport)return;
     if(mount)scene.remove(mount);
     current=sport;
+    const actor=prepare(sport);
+    mount=actor.mount;animate=actor.animate;
+    rig.select(actor.parts,sport==='flight'||sport==='speed');
+    sky.glassRider.select();
+    scene.add(mount);
+  }
+  function prepare(sport){
     if(!actors.has(sport)){
-      mount=new T.Group();
+      const mount=new T.Group();
       const model={ski:makeRider,board:makeBoard,flight:makeWing,speed:makeSpeed}[sport];
       const binding=shadowRig();
       const pose=model(mount,binding.bind,'sun',land);
@@ -120,11 +145,25 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
       actors.set(sport,{mount,animate:pose,fit,parts:binding.parts,bases:runningBases(mount)});
       shadeActor(mount);
     }
-    const actor=actors.get(sport);
-    mount=actor.mount;animate=actor.animate;
-    rig.select(actor.parts,sport==='flight'||sport==='speed');
-    sky.glassRider.select();
-    scene.add(mount);
+    return actors.get(sport);
+  }
+  // Both flight sports use the same canopy and pilot shaders. Start
+  // linking them after the summit is visible, without drawing a second
+  // scene or uploading geometry for an unselected sport.
+  function prepareWings(canPrepare){
+    const steps=[prepareCanopy,'speed','flight'];
+    function run(){
+      if(!canPrepare()||gl.isContextLost())return;
+      const step=steps.shift();
+      if(typeof step==='function')step();
+      else if(!actors.has(step))renderer.compile(prepare(step).mount,camera,scene);
+      if(steps.length)setTimeout(schedule,65);
+    }
+    function schedule(){
+      if(window.requestIdleCallback)window.requestIdleCallback(run,{timeout:180});
+      else run();
+    }
+    setTimeout(schedule,80);
   }
   function shadeActor(mount){
     const mats=new Set(),body=new Set();
@@ -293,7 +332,7 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
 
   const follow=chaseCamera(land,camera),speedFollow=speedCamera(land,camera),clearCamera=cameraClearance(land,camera);
   const scenery=sceneryClock();
-  let yaw,drop;
+  let yaw,drop,racers,firstFrame=true;
   return (s,dt=0,cap=1.4,preview)=>{
     if(!innerWidth||!innerHeight)return;
     if(screenScale!==devicePixelRatio||width!==innerWidth||height!==(preview?.height??innerHeight)||cap!==density)resize(cap,preview);
@@ -312,8 +351,11 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
     }
     const pose=jumpPose(s);
     const packed=land.packed(x,z);
-    const settle=preview?0:immersion(s,packed,opt.sink,opt);
-    const depth=settle&&holdsSnow(land,x,z)?settle:0;
+    // Seat the stationary portrait in powder without hiding the top
+    // sheet or sinking the pole baskets too far into the snow.
+    const settle=preview&&!s.summitPreview?0:immersion(s,packed,opt.sink,opt);
+    const contactDepth=preview?Math.min(settle,current==='board'?.019:.042):settle;
+    const depth=contactDepth&&holdsSnow(land,x,z)?contactDepth:0;
     mount.position.set(x,y+pose.air-depth,z);mount.rotation.y=-heading;
     const visualScale=current==='ski'||current==='board'?opt.riderSize:1;
     mount.scale.setScalar(visualScale);
@@ -362,6 +404,9 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
     if(!preview)frameRider(camera,s,pose,land,opt);
 
     branches.update(x,y,z,sky.sun.value,opt.treeShadows,s.sport==='flight'||s.sport==='speed',shrubs,camera.position,opt.shrubDensity);
+    const reach=branches.uniforms.firReach.value;
+    if(reach)forest.stems.update(x,z,reach);
+    else forest.stems.update(camera.position.x,camera.position.z,88);
     sunlight.update(x,z,pose.air);
     const grounded=1-T.MathUtils.smoothstep(pose.air??0,2,28);
     skyShelter.value=opt.occlusion*sampleSky(transfer.image.data,x,z)*grounded;
@@ -383,8 +428,18 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
     if(!state.t)snowSamples.reset();
     else if(hour!==sampleHour)snowSamples.refresh();
     sampleHour=hour;
-    spray({...s,visualScale,edgeSpray:opt.edgeSpray,skiWidth:opt.skiWidth,skiSink:depth&&packed<.5&&actor.bases.length===2?depth:0,packed,powder,halfTrack,poleTips,bases:actor.bases,v:s.fall?s.fall.speed*s.landing:s.v,d:-z,yaw:-heading,brake:s.brake+.85*s.skid});
+    spray({...s,preview:!!preview,visualScale,edgeSpray:opt.edgeSpray,skiWidth:opt.skiWidth,skiSink:depth&&packed<.5&&actor.bases.length===2?depth:0,packed,powder,halfTrack,poleTips,bases:actor.bases,v:s.fall?s.fall.speed*s.landing:s.v,d:-z,yaw:-heading,brake:s.brake+.85*s.skid});
+    if(RACE_ROUTES&&racers?.race!==state.race){
+      racers?.dispose();
+      racers=state.race?raceView(scene,land,state.race,contact):null;
+    }
+    racers?.update(state,dt);
     renderer.render(scene,camera);
     grade();
+    if(firstFrame){
+      firstFrame=false;
+      if(preview?.canPrepare)prepareWings(preview.canPrepare);
+      shrubs.prepare(renderer,camera);
+    }
   };
 }

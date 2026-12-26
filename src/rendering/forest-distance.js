@@ -74,36 +74,28 @@ export function backdrop(land,line,add){
 
 export function distantForest(scene,land,profile,sky,horizon,surface,multisampled){
   // One packed attribute per instance. The sign of the height selects
-  // a clump or an individual stem, without a second draw call.
+  // a clump or an individual stem in the same shader.
   const bins=new Map();
   let count=0;
   function add(x,y,z,h){
     const id=Math.floor(x/640)+64*Math.floor(z/640);
     let bin=bins.get(id);
     if(!bin){
-      bin={box:new T.Box3(),data:[],visible:false};
+      bin={box:new T.Box3(),data:[],visible:false,next:false,near:900};
       bins.set(id,bin);
     }
     const {min,max}=bin.box;
     min.x=Math.min(min.x,x-55);max.x=Math.max(max.x,x+55);
     min.z=Math.min(min.z,z-55);max.z=Math.max(max.z,z+55);
     min.y=Math.min(min.y,y-42);max.y=Math.max(max.y,y+64);
+    if(h<0)bin.near=260;
     bin.data.push(x,y,z,h);count++;
   }
   for(const t of land.trees)if(t&&t.h>=9)add(t.x,t.y,t.z,t.h);
   backdrop(land,surface.treeLine.value,add);
   if(!count)return ()=>{};
   const cells=Array.from(bins.values());
-  for(const b of cells){
-    b.data=new Float32Array(b.data);
-    b.box.expandByScalar(110);
-  }
-  const geometry=new T.InstancedBufferGeometry();
-  const quad=new T.PlaneGeometry();
-  geometry.setIndex(quad.index);
-  geometry.setAttribute('position',quad.attributes.position);
-  const trees=new T.InstancedBufferAttribute(new Float32Array(count*4),4).setUsage(T.DynamicDrawUsage);
-  geometry.setAttribute('tree',trees);
+  for(const b of cells)b.data=new Float32Array(b.data);
   const material=new T.ShaderMaterial({
     // On single-sample screens, blend the same filtered coverage instead
     // of switching an entire pixel on or off as a crown passes through it.
@@ -180,35 +172,79 @@ export function distantForest(scene,land,profile,sky,horizon,surface,multisample
         #include <colorspace_fragment>
       }`
   });
-  const mesh=new T.Mesh(geometry,material);
-  mesh.name='Distant forest';mesh.frustumCulled=false;
-  // Blended crowns sit behind nearer glass and spray.
-  mesh.renderOrder=multisampled?3:-1;
-  mesh.visible=false;scene.add(mesh);
+  // A visibility change moves only the following trees in its batch.
+  // Keep the same sort centre and creation order for alpha blending.
+  const quad=new T.PlaneGeometry(),batches=[];
+  const limit=Math.max(32768,Math.ceil(count/6));
+  for(let first=0;first<cells.length;){
+    let end=first,capacity=0;
+    do{
+      capacity+=cells[end++].data.length;
+    }while(end<cells.length&&capacity<4*limit);
+    const geometry=new T.InstancedBufferGeometry();
+    geometry.setIndex(quad.index);
+    geometry.setAttribute('position',quad.attributes.position);
+    const trees=new T.InstancedBufferAttribute(new Float32Array(capacity),4).setUsage(T.DynamicDrawUsage);
+    geometry.setAttribute('tree',trees);
+    const mesh=new T.Mesh(geometry,material);
+    mesh.name='Distant forest';mesh.frustumCulled=false;
+    mesh.renderOrder=multisampled?3:-1;
+    mesh.visible=false;scene.add(mesh);
+    batches.push({first,end,trees,mesh,geometry});
+    first=end;
+  }
+  function upload({first,end,trees,mesh,geometry}){
+    let start=0,n=0,changed=false;
+    for(let i=first;i<end;i++){
+      const bin=cells[i];
+      if(bin.visible!==bin.next){changed=true;bin.visible=bin.next;}
+      if(!bin.visible)continue;
+      if(changed)trees.array.set(bin.data,n);
+      else start+=bin.data.length;
+      n+=bin.data.length;
+    }
+    geometry.instanceCount=n/4;
+    mesh.visible=n>0;
+    if(n>start){
+      // Preserve a pending upload if the renderer skipped the last frame.
+      if(trees.updateRanges.length)start=Math.min(start,trees.updateRanges[0].start);
+      trees.clearUpdateRanges();
+      trees.addUpdateRange(start,n-start);
+      trees.needsUpdate=true;
+    }
+  }
   // A padded view lets small steering and camera movements reuse the
-  // packed buffer. Cover 12 m of translation and .007 radians at 12 km.
+  // packed buffer. Scale the angular allowance with cell distance.
   const seen=new T.Frustum(),last=new T.Vector3(Infinity,0,0);
   return (frustum,camera)=>{
     if(last.distanceToSquared(camera)<144&&frustum.planes.every((plane,i)=>
       plane.normal.distanceToSquared(seen.planes[i].normal)<.007**2))return;
     last.copy(camera);seen.copy(frustum);
-    let changed=false;
+    // Include every cell that can enter view before the next update. Keep a
+    // small extra strip at its edges to group nearby cell changes into
+    // one upload, including on a reversal. No change to draw order.
+    const margin=64;
+    let refresh=false;
     for(const bin of cells){
-      const visible=bin.box.distanceToPoint(camera)<12100&&frustum.intersectsBox(bin.box);
-      if(visible!==bin.visible){bin.visible=visible;changed=true;}
+      const {min,max}=bin.box;
+      const dx=Math.max(camera.x-min.x,max.x-camera.x);
+      const dy=Math.max(camera.y-min.y,max.y-camera.y);
+      const dz=Math.max(camera.z-min.z,max.z-camera.z);
+      // Plane normals can move by .007. The farthest corner bounds
+      // their dot product error. Allow 12 m of camera travel plus
+      // headroom for the tilted stand cards and projection rounding.
+      const pad=32+.007*Math.sqrt(dx*dx+dy*dy+dz*dz);
+      let gap=bin.box.distanceToPoint(camera)-12100;
+      if(gap<2*margin)for(let i=0;i<6;i++){
+        const {normal:p,constant}=frustum.planes[i];
+        const d=p.x*(p.x>0?max.x:min.x)+p.y*(p.y>0?max.y:min.y)+p.z*(p.z>0?max.z:min.z)+constant;
+        gap=Math.max(gap,-d-pad);
+        if(gap>2*margin)break;
+      }
+      if(dx*dx+dz*dz<bin.near*bin.near)gap=Infinity;
+      bin.next=gap<=margin;
+      if(bin.visible?gap>2*margin:gap<=0)refresh=true;
     }
-    if(!changed)return;
-    let n=0;
-    for(const bin of cells)if(bin.visible){
-      trees.array.set(bin.data,n);
-      n+=bin.data.length;
-    }
-    geometry.instanceCount=n/4;
-    mesh.visible=n>0;
-    if(n){
-      trees.clearUpdateRanges();
-      trees.addUpdateRange(0,n);
-      trees.needsUpdate=true;
-    }
+    if(refresh)for(const batch of batches)upload(batch);
   };
 }

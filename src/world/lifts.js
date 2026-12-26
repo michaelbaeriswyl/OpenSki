@@ -21,7 +21,7 @@ export function supports(land,points){
 
 function model(){
   const core=[],detail=[];
-  const zinc=0x899499,bright=0xbdc7cc,iron=0x35434d,black=0x252c31,pad=0xd34b1a,snow=0xe4edf7;
+  const zinc=0x899499,bright=0xbdc7cc,iron=0x35434d,black=0x252c31,pad=0xe9ad28,snow=0xe4edf7;
   function part(list,geometry,color,x,y,z,angle=0){
     geometry.rotateZ(angle);geometry.translate(x,y,z);
     const n=geometry.attributes.position.count,rgb=new Float32Array(3*n),c=new T.Color(color);

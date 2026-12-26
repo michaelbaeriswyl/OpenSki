@@ -1,0 +1,140 @@
+import { DurableObject } from 'cloudflare:workers';
+import pistes from '../mountains/schwarzsee/pistes.json';
+import routes from '../mountains/schwarzsee/races.json';
+import { courses } from '../src/race/course.js';
+import { grace } from '../src/race/rules.js';
+import { Race } from './race.js';
+
+const runs = courses(pistes.runs, routes);
+const send = (socket, data) => {
+  if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify(data));
+};
+
+// A room lasts for one play session. No identities or position history
+// survive a server restart. Keep a timer only while connections exist.
+export class RaceRoom extends DurableObject {
+  clients = new Map();
+
+  fetch(request) {
+    const path = new URL(request.url).pathname;
+    const host = path.startsWith('/new/');
+    if (host && !this.race) {
+      this.name = path.slice(5);
+      this.race = new Race(runs, Date.now(), request.headers.get('X-Race-Invite'));
+    }
+    const pair = new WebSocketPair();
+    const socket = pair[1];
+    socket.accept();
+    if (!this.race || this.clients.size >= 12) {
+      socket.close(4001, this.race ? 'Race full' : 'Invite expired');
+    } else {
+      const peer = { host, seen: Date.now(), budget: 25 };
+      this.clients.set(socket, peer);
+      socket.addEventListener('message', e => this.message(socket, peer, e.data));
+      socket.addEventListener('close', () => this.drop(socket));
+      socket.addEventListener('error', () => this.drop(socket));
+      this.schedule();
+    }
+    return new Response(null, { status: 101, webSocket: pair[0] });
+  }
+
+  message(socket, peer, data) {
+    if (!this.clients.has(socket)) return;
+    const now = Date.now(), race = this.race;
+    peer.budget = Math.min(25, peer.budget + (now - peer.seen) * .02) - 1;
+    peer.seen = now;
+    if (peer.budget < 0 || typeof data !== 'string' || data.length > 512)
+      return socket.close(4001, 'Connection closed');
+    let m;
+    try { m = JSON.parse(data); } catch { return socket.close(4001, 'Invalid message'); }
+    if (!m || typeof m.type !== 'string') return;
+    if (!peer.player) {
+      if (m.type !== 'join') return;
+      const p = race.join(m, peer.host, now);
+      if (typeof p === 'string') return socket.close(4001, p);
+      // A mobile connection can go half-open during a network switch.
+      // Retire it before handing control to the reconnected tab.
+      for (const [old, other] of this.clients) {
+        if (other.player !== p) continue;
+        this.clients.delete(old);
+        old.close(4001, 'Seat recovered');
+      }
+      peer.player = p;
+      send(socket, { type: 'seat', id: p.id, resume: p.secret, room: this.name, now });
+      this.publish();
+      return;
+    }
+    const p = peer.player;
+    if (m.type === 'ping') return send(socket, { type: 'pong', stamp: m.stamp, now });
+    if (m.type === 'leave') return this.drop(socket, true);
+    if (m.type === 'ack' && m.generation === peer.reset) peer.reset = null;
+    if (m.type === 'move' || m.type === 'recover') {
+      if (peer.reset || p.time != null || race.phase !== 'running' || m.round !== race.round) return;
+      if (now < race.go) return;
+      const reset = m.type === 'recover' ? race.reset(p, now) : race.move(p, m, now);
+      if (reset) {
+        peer.reset = crypto.randomUUID();
+        send(socket, { type: 'reset', pose: reset, generation: peer.reset });
+      }
+      if (race.phase === 'results' || p.time != null && !peer.finished) {
+        peer.finished = true;
+        this.publish();
+      }
+    } else if (race.action(p, m, now)) {
+      this.publish();
+    }
+  }
+
+  publish() {
+    const state = this.race.snapshot();
+    for (const [socket, peer] of this.clients) {
+      if (!peer.player) continue;
+      if (state.phase === 'lobby') { peer.finished = false; peer.reset = null; }
+      const invite = peer.player.host ? { code: this.race.code, compact: this.race.compact } : {};
+      send(socket, { ...state, now: Date.now(), ...invite });
+    }
+  }
+
+  drop(socket, leave = false) {
+    const peer = this.clients.get(socket);
+    if (!peer) return;
+    this.clients.delete(socket);
+    socket.close(1000);
+    if (!peer.player) return;
+    if (leave) this.race.leave(peer.player, Date.now());
+    else peer.player.until = Date.now() + grace;
+    this.publish();
+  }
+
+  schedule() {
+    if (this.timer) return;
+    const run = () => {
+      this.timer = null;
+      const now = Date.now(), race = this.race;
+      if (now - race.created >= 3600000) {
+        for (const socket of this.clients.keys()) socket.close(4001, 'Race ended');
+        this.clients.clear();
+        this.race = null;
+        return;
+      }
+      for (const [socket, peer] of this.clients) {
+        if (now - peer.seen > (peer.player ? 18000 : 5000)) this.drop(socket);
+      }
+      const changed = race.players.some(p => p.until && p.until <= now);
+      const phase = race.phase;
+      race.tick(now);
+      if (changed || phase !== race.phase) this.publish();
+      if (race.phase === 'running' && now >= race.go) {
+        const frame = { type: 'frame', riders: race.players.map(p =>
+          [p.id, Math.round(p.progress), +p.pose.x.toFixed(2), +p.pose.z.toFixed(2),
+            +p.pose.heading.toFixed(3), +p.pose.air.toFixed(2), +p.pose.v.toFixed(1), +p.pose.edge.toFixed(2),
+            p.stamp - race.go, +(p.pose.tuck ?? 0).toFixed(2), +(p.pose.pole ?? 0).toFixed(2),
+            +(p.pose.stroke ?? 0).toFixed(2), +(p.pose.brake ?? 0).toFixed(2)]) };
+        for (const [socket, peer] of this.clients) if (peer.player) send(socket, frame);
+      }
+      if (this.clients.size || race.players.some(p => p.until && p.until < Infinity)) this.schedule();
+      else this.race = null;
+    };
+    this.timer = setTimeout(run, this.race.phase === 'running' ? 100 : 1000);
+  }
+}

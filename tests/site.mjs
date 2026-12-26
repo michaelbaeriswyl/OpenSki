@@ -47,6 +47,11 @@ try{
     assert.equal(await page.innerText('#mapToggle'),'Ride Solo');
     assert.equal(await page.getAttribute('#mapToggle','aria-busy'),'true');
     assert.ok(await page.isDisabled('#mapToggle'));
+    const friends=page.getByRole('button',{name:'Ride with Friends'});
+    assert.ok(await friends.isVisible()&&await friends.isDisabled());
+    const firstActions=await friends.boundingBox();
+    assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundImage.includes('url(')),false);
+    assert.ok(await page.isHidden('#mountain'));
     const firstMenu=await page.locator('#planner').boundingBox();
     assert.ok(firstMenu&&await page.isHidden('#loading'));
     await page.click('[data-sport=board]');
@@ -65,11 +70,17 @@ try{
     }
     await page.waitForSelector('#mapToggle:enabled');
     assert.equal(await page.getAttribute('#mapToggle','aria-busy'),null);
+    assert.ok(await friends.isEnabled());
+    assert.deepEqual(await friends.boundingBox(),firstActions,'race button moved during loading');
     assert.deepEqual(await page.locator('#planner').boundingBox(),firstMenu,'menu moved during loading');
     assert.equal(await page.getAttribute('[data-sport=board]','aria-pressed'),'true');
     assert.equal(await page.inputValue('#jackets input:checked'),'Lagoon');
     assert.equal(await page.inputValue('#hour'),time);
-    assert.equal(await page.locator('#jackets input').count(),6);
+    assert.equal(await page.locator('#jackets input').count(),8);
+    for(const name of ['Violet','Graphite','Lagoon']){
+      await page.check('#jackets input[value='+name+']');
+      assert.equal(await page.inputValue('#jackets input:checked'),name);
+    }
     await page.click('[data-sport=ski]');
   }else await page.goto(pathToFileURL('dist/index.html').href);
   assert.equal(await page.title(),'OpenSki');

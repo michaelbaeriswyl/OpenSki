@@ -6,7 +6,11 @@ export function refitNormals(geometry){
   const {position}=geometry.attributes;
   if(!geometry.attributes.normal)geometry.setAttribute('normal',new BufferAttribute(new Float32Array(position.count*3),3));
   const normal=geometry.attributes.normal;
-  const p=position.array,n=normal.array,t=geometry.index.array;
+  indexedNormals(position.array,normal.array,geometry.index.array);
+  normal.needsUpdate=true;
+}
+
+export function indexedNormals(p,n,t){
   n.fill(0);
   for(let i=0;i<t.length;i+=3){
     const a=t[i]*3,b=t[i+1]*3,c=t[i+2]*3;
@@ -21,5 +25,4 @@ export function refitNormals(geometry){
     const x=n[i],y=n[i+1],z=n[i+2],s=1/(Math.sqrt(x*x+y*y+z*z)||1);
     n[i]=x*s;n[i+1]=y*s;n[i+2]=z*s;
   }
-  normal.needsUpdate=true;
 }

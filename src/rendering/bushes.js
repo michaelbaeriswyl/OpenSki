@@ -185,7 +185,7 @@ export function bushes(scene,land,light,texture=twig(),alpine=false,shadowScene)
           float local=1.-(mapped?smoothstep(.74*firReach,firReach,range):smoothstep(44.,88.,dist));
           float cover=0.;
           if(local>0.){
-            float block=mapped?textureLod(firHorizon,p.xz/6000.,0.).r:textureLod(distant,p.xz/6000.,0.).r;
+            float block=mapped?branchClearance(p.xz):textureLod(distant,p.xz/6000.,0.).r;
             cover=smoothstep(0.,2.5,block*63.75-point.w);
             if(cover<1.)cover=mix(cover,1.,mapped?firMask(p+sun*.055):firShade(p,dist).x);
           }
@@ -300,6 +300,15 @@ export function bushes(scene,land,light,texture=twig(),alpine=false,shadowScene)
     return plants;
   }
   const update=(camera,frustum)=>pack(camera,frustum,batches);
+  // The first visible shrub can be hundreds of metres into a run.
+  // Both sizes share one program. Link it once after drawing the
+  // summit, when the renderer has the same lights as the live scene.
+  update.prepare=(renderer,camera)=>{
+    if(edShrubDensity.value>0&&!batches.some(mesh=>mesh.visible)){
+      renderer.compile(batches[0],camera,scene);
+      renderer.initTexture(texture);
+    }
+  };
   update.cast=camera=>{
     eye.value.copy(camera);
     pack(camera,null,casters);

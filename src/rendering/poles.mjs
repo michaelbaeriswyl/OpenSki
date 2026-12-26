@@ -3,7 +3,6 @@ import {twin} from '../athletes/ski-profile.js'
 // In the skier frame, find the lateral clearance from the line to each
 // padded joint. A parabola bounds the circular cross section and eases
 // out as a point passes in front of or behind the shaft.
-export {elbowClearance} from "./sleeve.mjs"
 export function clearPole(side,hand,axis,sh,el,body,hip,knee,ankle,plant,length){
  const pin=plant?.poleSide===side?plant.weight:0
  const elbowStart=el.clone(),start=hand.clone(),dir=axis.clone()

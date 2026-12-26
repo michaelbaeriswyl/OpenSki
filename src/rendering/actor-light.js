@@ -74,9 +74,9 @@ float groundHeight(vec2 xz){
 float actorSun(vec3 p){
   if(visibility<=0.)return 0.;
   float above=max(0.,p.y-groundHeight(p.xz));
-  float blocked=textureLod(distant,p.xz/6000.,0.).r*63.75;
   bool useBranches=firReach>0.&&distance(p,structureCenter)<firReach;
-  if(useBranches)blocked=textureLod(firHorizon,p.xz/6000.,0.).r*63.75;
+  float blocked=useBranches?branchClearance(p.xz)*63.75:
+    textureLod(distant,p.xz/6000.,0.).r*63.75;
   float skyOpen=1.-smoothstep(0.,2.5,blocked-above);
   if(skyOpen<=0.)return 0.;
   float cover=0.;

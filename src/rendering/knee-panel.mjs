@@ -1,4 +1,4 @@
-import {refitNormals} from '../rendering/indexed-normals.js';
+import {indexedNormals} from '../rendering/indexed-normals.js';
 import {Vector3,Matrix4,Quaternion} from 'three'
 import {cut} from './pant-cut.mjs'
 
@@ -34,10 +34,20 @@ export function kneePanels(mount,board){
     }
     strips.push({centre,radial,knots})
    }
-   return {lo,hi,a,b,n,strips,base:b.position.array.slice()}
+   // Only the nine rings from the seam at ring 8 up to the knee
+   // contribute to moving shin normals. Keep ring 8 itself unchanged.
+   const positions=a.position.array.subarray(8*n*3)
+   const normals=new Float32Array(positions.length),moving=normals.subarray(n*3)
+   const faces=lo.geometry.index.array.subarray(8*n*6).map(i=>i-8*n)
+   function refit(){
+     indexedNormals(positions,normals,faces)
+     a.normal.array.set(moving,9*n*3)
+     a.normal.needsUpdate=true
+   }
+   return {lo,hi,a,b,n,strips,base:b.position.array.slice(),refit}
  })
  function bend(){
-  for(const {lo,hi,a,b,n,strips,base} of panels){
+  for(const {lo,hi,a,b,n,strips,base,refit} of panels){
    lo.updateMatrix();hi.updateMatrix()
    invLo.copy(lo.matrix).invert();invHi.copy(hi.matrix).invert()
    rot.copy(lo.quaternion).slerp(hi.quaternion,.5)
@@ -78,7 +88,7 @@ export function kneePanels(mount,board){
    a.normal.clearUpdateRanges()
    a.normal.addUpdateRange(9*n*3,8*n*3)
    a.position.needsUpdate=true
-   refitNormals(lo.geometry)
+   refit()
   }
  }
  // Join the two independently drawn halves in a common normal frame.

@@ -8,10 +8,17 @@ export const sunGLSL='normalize(vec3('+sun.toArray().map(n=>n.toFixed(4)).join('
 // Heights in decimetres. Store clearance above ground, capped at 63.75 m.
 // Keep water separate. Otherwise filtering shoreline pixels creates a
 // band of artificial shadow between snow and water.
-export function horizon(land,delay=0,dir=sun,output){
+export function horizon(land,delay=0,dir=sun,output,second,third){
   const n=3000,mask=output??new Uint8Array(n*n);
-  if(mask.length!==n*n)throw new RangeError('Invalid horizon buffer');
-  if(dir.y<=0&&Number.isFinite(dir.y))return mask.fill(255);
+  const other=second?.mask,branches=third?.mask;
+  if(mask.length!==n*n||(second&&(other?.length!==n*n||other===mask))||
+     (third&&(!other||branches?.length!==n*n||branches===mask||branches===other)))
+    throw new RangeError('Invalid horizon buffer');
+  if(dir.y<=0&&Number.isFinite(dir.y)){
+    other?.fill(255);
+    branches?.fill(255);
+    return mask.fill(255);
+  }
   // Sweep across the map on whichever horizontal axis advances faster.
   // Ratios are metres of shadow travel or fall per dominant-axis metre.
   const scale=Math.max(Math.abs(dir.x),Math.abs(dir.z));
@@ -20,17 +27,33 @@ export function horizon(land,delay=0,dir=sun,output){
   const dx=-dir.x/scale,dz=-dir.z/scale,fall=dir.y/scale;
   const {dem,trees}=land;
   if(output)mask.fill(0);
-  const stamp=(i,h)=>{mask[i]=Math.max(mask[i],clamp(Math.round(4*h),0,255))};
-  for(const t of trees){
-    if(!t)continue;
+  // Terrain and distant trees have different crown offsets, but the
+  // same roofs, ray direction and ground heights. Trace them together.
+  function stamp(field,i,h){
+    field[i]=Math.max(field[i],clamp(Math.round(4*h),0,255));
+  }
+  function crown(field,delay,t,radius){
     const tx=t.x+delay*dx,tz=t.z+delay*dz;
     const a=Math.floor(tx/2),b=Math.floor(tz/2);
+    const base=t.y-delay*fall;
     for(let z=b-1;z<=b+1;z++)for(let x=a-1;x<=a+1;x++){
       if(x<0||x>=n||z<0||z>=n)continue;
+      const i=z*n+x,offset=delay?base-.1*dem[i]:0;
+      // Even the tip of this projected crown lies below the ground.
+      if(t.h+offset<=0)continue;
       const d=Math.hypot(2*x+1-tx,2*z+1-tz);
-      const crown=t.h*Math.max(0,1-d/(1+t.h*.16*(land.crownWidth??1)));
-      if(crown>0)stamp(z*n+x,crown+(delay?t.y-delay*fall-.1*dem[z*n+x]:0));
+      const height=t.h*Math.max(0,1-d/radius);
+      if(height>0)stamp(field,i,height+offset);
     }
+  }
+  other?.fill(0);
+  branches?.fill(0);
+  for(const t of trees){
+    if(!t)continue;
+    const radius=1+t.h*.16*(land.crownWidth??1);
+    crown(mask,delay,t,radius);
+    if(other)crown(other,second.delay,t,radius);
+    if(branches)crown(branches,third.delay,t,radius);
   }
   for(const {faces} of land.roofs)for(const [[x,z,h],[u,v,k],[a,b,y]] of faces){
     const div=(u-x)*(b-z)-(v-z)*(a-x);
@@ -39,32 +62,58 @@ export function horizon(land,delay=0,dir=sun,output){
       for(let i=Math.max(0,Math.floor(Math.min(x,u,a)/2));i<n&&2*i<Math.max(x,u,a);i++){
         const dx=i*2+1-x,dz=j*2+1-z;
         const t=(dx*(b-z)-dz*(a-x))/div,r=(dz*(u-x)-dx*(v-z))/div;
-        if(t>=0&&r>=0&&t+r<=1)stamp(j*n+i,h+t*(k-h)+r*(y-h)-.1*dem[j*n+i]);
+        if(t>=0&&r>=0&&t+r<=1){
+          const index=j*n+i,height=h+t*(k-h)+r*(y-h)-.1*dem[index];
+          stamp(mask,index,height);
+          if(other)stamp(other,index,height);
+          if(branches)stamp(branches,index,height);
+        }
       }
     }
   }
-  const ridge=new Float32Array(n);
+  // The final slot holds the initial zero for east/west rays.
+  const ridge=new Float32Array(n+1),far=other&&new Float32Array(n+1);
+  const deep=branches&&new Float32Array(n+1);
   const alongZ=Math.abs(dz)>Math.abs(dx);
-  const forwards=(alongZ?dz:dx)>0,drift=alongZ?dx:dz;
-  const stride=alongZ?1:n;
-  let offset=0;
-  for(let step=0;step<n;step++){
-    const major=forwards?step:n-1-step;
-    const next=Math.sign(drift)*Math.round(step*Math.abs(drift)),shift=next-offset;
-    offset=next;
-    // Read the previous scanline before overwriting it. Reverse the
-    // inner loop when the incoming ray lies at a smaller index.
-    const delta=shift<0?1:-1;
-    let minor=delta>0?0:n-1,i=major*(alongZ?n:1)+minor*stride;
-    const advance=delta*stride;
-    for(let k=0;k<n;k++,minor+=delta,i+=advance){
-      const y=dem[i]*.1,src=minor-shift;
-      const incoming=src<0||src>=n?0:ridge[src]-2*fall;
+  // Walk the height map row by row even for low east/west sun.
+  // Each beam comes from the cell above, behind or diagonally behind.
+  // Keep the old diagonal before overwriting the preceding column.
+  const drift=Math.abs(alongZ?dx:dz);
+  const diagonal=new Uint8Array(n);
+  for(let k=1;k<n;k++)diagonal[k]=Math.round(k*drift)-Math.round((k-1)*drift);
+  const delta=dx<0?-1:1;
+  for(let row=0;row<n;row++){
+    const z=dz<0?n-1-row:row;
+    let x=dx<0?n-1:0,i=z*n+x;
+    let corner=0,farCorner=0,deepCorner=0;
+    for(let col=0;col<n;col++,x+=delta,i+=delta){
+      const slant=diagonal[alongZ?row:col];
+      const edge=slant&&(row===0||col===0);
+      const y=dem[i]*.1;
+      const src=alongZ?x:col?x-delta:n;
+      const incoming=edge?0:(slant?corner:ridge[src])-2*fall;
+      corner=ridge[x];
       const local=y+mask[i]*.25;
-      ridge[minor]=incoming>local?incoming:local;
+      ridge[x]=incoming>local?incoming:local;
       // Most snow faces the sun. Skip rounding for unshaded samples.
       const height=(incoming-y)*4;
       mask[i]=height<=0?0:height>=255?255:Math.round(height);
+      if(other){
+        const beam=edge?0:(slant?farCorner:far[src])-2*fall;
+        farCorner=far[x];
+        const crown=y+other[i]*.25;
+        far[x]=beam>crown?beam:crown;
+        const above=(beam-y)*4;
+        other[i]=above<=0?0:above>=255?255:Math.round(above);
+      }
+      if(branches){
+        const ray=edge?0:(slant?deepCorner:deep[src])-2*fall;
+        deepCorner=deep[x];
+        const top=y+branches[i]*.25;
+        deep[x]=ray>top?ray:top;
+        const gap=(ray-y)*4;
+        branches[i]=gap<=0?0:gap>=255?255:Math.round(gap);
+      }
     }
   }
   return mask;

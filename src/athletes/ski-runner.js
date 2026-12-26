@@ -6,18 +6,20 @@ import {twin,directional} from './ski-profile.js';
 // outline and paint pattern, with the same four vertices per station.
 export function fitSki(foot,mesh,speed,{saffron,cream,slate,rubber}){
   const {stations}=speed?directional:twin;
-  const v=[],idx=[],colors=[],color=new T.Color();
+  const v=[],idx=[],colors=[],accents=[],color=new T.Color();
   const last=stations.length-1;
   for(let j=0;j<=last;j++){
     const {z,y,w}=stations[j],t=j/last,end=Math.min(j,last-j);
     const top=speed
       ?(t<.085||t>.868?saffron:t<.111||t>.805?cream:slate)
       :(end<=8?saffron:end<=11?cream:slate);
-    // Wrap the orange around the lip so it still reads from behind.
+    // Wrap the accent around the lip so it still reads from behind.
     const base=!speed&&end<=2?saffron:rubber;
     for(const [x,h] of [[-w,0],[-w,.015],[w,.015],[w,0]]){
       v.push(x,y+h,z);
-      color.setHex(h?top:base).toArray(colors,colors.length);
+      const paint=h?top:base;
+      if(paint===saffron)accents.push(colors.length/3);
+      color.setHex(paint).toArray(colors,colors.length);
     }
     for(let k=0;j&&k<4;k++){
       const a=j*4+k,b=j*4+(k+1)%4;
@@ -36,6 +38,15 @@ export function fitSki(foot,mesh,speed,{saffron,cream,slate,rubber}){
   ski.computeVertexNormals();
   const runner=mesh(foot,ski,0xffffff);
   runner.material.side=T.DoubleSide;
+  // Recolour only the painted ends on a kit change. Keep the stripe,
+  // deck and base intact without a second material or another draw call.
+  runner.userData.skiAccents=accents;
+  runner.userData.paintSkiEnds=hex=>{
+    color.setHex(hex);
+    const paint=ski.attributes.color;
+    for(const i of accents)paint.setXYZ(i,color.r,color.g,color.b);
+    paint.needsUpdate=true;
+  };
   runner.userData.runningEdge={first:last*4,last:38*4,step:-4,other:3};
 
   let previousBend=0;

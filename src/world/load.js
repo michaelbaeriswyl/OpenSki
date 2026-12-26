@@ -42,9 +42,10 @@ async function readLayers(cache,requests){
       lighting?decode(lighting):null,
       decode(spruce),decode(fabric)
     ]);
-  }finally{
+  }catch(error){
     // Cancel sibling downloads before retrying a failed layer.
     requests.abort();
+    throw error;
   }
 }
 

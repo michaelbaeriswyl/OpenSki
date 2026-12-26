@@ -90,7 +90,7 @@ export function structureShadows(renderer,scene){
       renderer.setRenderTarget(prior);
     }
   }
-  return {uniforms,update};
+  return {uniforms,update,target:map};
 }
 
 export const structureGLSL=`
@@ -103,9 +103,9 @@ export const structureGLSL=`
     float gap=(depth-dot(hit.rg,vec2(1.,1./255.)))*${range}.;
     return hit.b*smoothstep(.015,.08,gap);
   }
-  float structureShadow(vec3 point){
+  float structureShadow(vec3 point,float centerDist){
     if(structureActive<=0.)return 0.;
-    float dist=distance(point,structureCenter)/structureActive;
+    float dist=centerDist/structureActive;
     if(dist>=68.)return 0.;
     vec3 uvw=(structureMatrix*vec4(point,1.)).xyz*.5+.5;
     vec2 texel=uvw.xy*${size}.-.5;
@@ -116,5 +116,8 @@ export const structureGLSL=`
     float shade=mix(a,b,f.y);
     if(structureActive>1.)shade+=.073*smoothstep(0.,.12,shade)*(1.-smoothstep(.12,.25,shade));
     return shade*(1.-smoothstep(46.,68.,dist));
+  }
+  float structureShadow(vec3 point){
+    return structureShadow(point,distance(point,structureCenter));
   }
 `;

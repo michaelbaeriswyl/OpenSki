@@ -90,9 +90,9 @@ export function coatedMetal(mesh,light,marker){
         +closeUp*(lip*(.05+.13*lit)-.26*joint*outgoingLight));
       `:`
       // One shared material also draws the concrete feet and the snow.
-      // Only the orange protective jackets get the warm vinyl response.
+      // Only the amber protective jackets get the warm vinyl response.
       outgoingLight+=strength*(response.x*(rim+glint-.15*outgoingLight)
-        +response.y*(vec3(.078,.028,.002)*(.32+.68*lit)+.50*rim+.82*glint));
+        +response.y*(vec3(.078,.052,.004)*(.32+.68*lit)+.50*rim+.82*glint));
       `}
       #include <opaque_fragment>`);
   };

@@ -1,0 +1,28 @@
+import counts from './counts.js';
+import { raceKey, roomForInvite, validKey } from '../src/race/rules.js';
+export { DailyCounts } from './counts.js';
+export { RaceRoom } from './room.js';
+
+const reject = status => new Response(null, { status });
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    if (!url.pathname.startsWith('/_race/')) return counts.fetch(request, env);
+    if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket')
+      return reject(426);
+    if (request.headers.get('Origin') !== url.origin || url.search) return reject(403);
+    const key = url.pathname.slice('/_race/'.length);
+    const create = key === 'new';
+    if (!create && !validKey(key)) return reject(404);
+    const address = request.headers.get('CF-Connecting-IP') || 'local';
+    const limit = await env.RACE_LIMIT.limit({ key: (create ? 'host:' : 'join:') + address });
+    if (!limit.success) return reject(429);
+    const code = create ? raceKey() : null;
+    const room = create ? await roomForInvite(code) : key;
+    const id = env.RACES.idFromName(room);
+    // Never forward browser cookies, IP addresses or page URLs to a room.
+    return env.RACES.get(id).fetch('https://race.internal/' + (create ? 'new/' + room : 'join'),
+      { headers: { Upgrade: 'websocket', ...(create && { 'X-Race-Invite': code }) } });
+  }
+};

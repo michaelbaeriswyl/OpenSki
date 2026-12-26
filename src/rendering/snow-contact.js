@@ -11,7 +11,6 @@ export const snowGrain=`
 `;
 export const rockCover=`
       float rock=smoothstep(.24,.39,1.-up.y+.14*drift+.21*fleck+.06*noise(p.xz*.09));
-      #ifndef PLAIN_ROCK
       // Small-scale bedding and joints stay fixed in mountain coordinates.
       // The two oblique planes retain detail even on near-vertical faces.
       float stoneFade=(1.-smoothstep(7.,34.,distance(cameraPosition,p)))*step(.001,rock);
@@ -29,13 +28,10 @@ export const rockCover=`
         facet=.30*seam+.46*split+.22*grit;
         rock=mix(rock,smoothstep(.20,.89,rock+.56*facet),stoneFade);
       }
-      #endif
       ${snowBankMask}
       // Snow settles on sheltered forest banks. Exposed cliffs retain
       // the original slate. Use the same mask when clipping tracks.
-      #ifndef BARE_BANKS
-      rock*=mix(1.,smoothstep(.33,.45,1.-up.y),smoothstep(.10,.55,tex.a));
-      #endif`;
+      rock*=mix(1.,smoothstep(.33,.45,1.-up.y),smoothstep(.10,.55,tex.a));`;
 
 // Coarse contact breaks both track history and the deformation mesh.
 // Packed snow on a piste is still snow, even over a mapped road.
