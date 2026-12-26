@@ -191,13 +191,13 @@ export function terminal(site,sky,strip){
             float seal=smoothstep(.012,.068,edge);
             ray.y-=(1.-abs(n.y))*(.14+.012*(panel.y-.5)+.008*(1.-seal));
             ray=normalize(ray);
-            vec3 scene=alpineGlass(ray,stripRow,glassSun,glassNoon,.005);
+            vec3 scene=alpineGlass(ray,stripRow,glassSun,glassNoon);
             scene=riderGlass(scene,cameraPosition-vViewPosition*mat3(viewMatrix),ray);
             vec3 pane=mix(outgoingLight*.35,scene*vec3(.72,.87,1.),.42+.40*rim);
             outgoingLight=mix(outgoingLight,pane*(.36+.64*seal),saturate(glassAmount*polish));
           }else{
             // Broad reflections on coated steel and a softer sheen on paint.
-            vec3 scene=alpineGlass(ray,stripRow,glassSun,glassNoon,.005);
+            vec3 scene=alpineGlass(ray,stripRow,glassSun,glassNoon);
             float coat=panel.z>4.5?.09:.07+.68*diffuseColor.g;
             outgoingLight=mix(outgoingLight,scene,saturate(polish*(coat+.18*rim)));
           }

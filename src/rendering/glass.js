@@ -1,11 +1,13 @@
 import * as T from 'three';
 import {staticTexture} from './static-texture.js';
 
+const stripHeight=224;
+
 // A narrow cylindrical strip per lift station. Store surface slopes and
 // spruce coverage rather than a midday image, so the same strip can be lit
 // throughout the day. A depth buffer keeps trees behind the ridge invisible.
 export function glassField(land,sites){
-  const w=2048,h=304,rows=Math.max(1,sites.size);
+  const w=1536,h=stripHeight,rows=Math.max(1,sites.size);
   const stations=[];
   for(const site of sites.values()){
     site.glassRow=stations.length;
@@ -13,13 +15,15 @@ export function glassField(land,sites){
   }
   const tex=staticTexture(w,h*rows,T.RGBAFormat,()=>glassPixels(land,stations,w,h,rows));
   tex.wrapS=T.RepeatWrapping;
-  tex.magFilter=tex.minFilter=T.LinearFilter;
+  tex.magFilter=T.LinearFilter;
+  tex.minFilter=T.LinearMipmapLinearFilter;
+  tex.generateMipmaps=true;
   tex.needsUpdate=true;
   return {tex,rows};
 }
 
 function glassPixels(land,stations,w,h,rows){
-  const pixels=new Uint8Array(w*h*rows*4),depth=new Float32Array(w*h);
+  const pixels=new Uint8ClampedArray(w*h*rows*4),depth=new Float32Array(w*h);
   const tau=2*Math.PI;
   for(const [row,site] of stations.entries()){
     const {x,z}=site,y=site.y+4.5;
@@ -36,18 +40,18 @@ function glassPixels(land,stations,w,h,rows){
         const s=4+.013*d;
         const nx=T.MathUtils.clamp((height-land.height(xx+s,zz))/s,-1,1);
         const nz=T.MathUtils.clamp((height-land.height(xx,zz+s))/s,-1,1);
-        for(;top<end;top++){
-          const i=top*w+u,k=(start+i)*4;
-          pixels[k]=127+127*nx;pixels[k+1]=127+127*nz;
-          pixels[k+2]=255-Math.min(90,d*.085);pixels[k+3]=255;
-          depth[i]=d;
+        // Each distance sample can cover a fraction of a texel at
+        // either end. Integrate its contribution across the column.
+        for(let v=Math.floor(top);v<end;v++){
+          const i=v*w+u,k=(start+i)*4;
+          const weight=Math.min(v+1,end)-Math.max(v,top);
+          pixels[k]+=(127+127*nx)*weight;
+          pixels[k+1]+=(127+127*nz)*weight;
+          pixels[k+2]+=(255-Math.min(90,d*.085))*weight;
+          pixels[k+3]=255*Math.min(1,end-v);
+          if(top<=v+.5)depth[i]=d;
         }
-      }
-      // Store fractional skyline coverage separately from snow colour.
-      if(top>0&&top<h){
-        const i=(top-1)*w+u,d=depth[i];
-        const line=h*(.43+(land.height(x+dx*d,z+dz*d)-y)/d);
-        pixels[(start+i)*4+3]=255*T.MathUtils.clamp(line+1-top,0,1);
+        top=end;
       }
     }
     for(const t of land.scatter){
@@ -72,25 +76,23 @@ function glassPixels(land,stations,w,h,rows){
       }
     }
   }
-  return pixels;
+  return new Uint8Array(pixels.buffer);
 }
 
 export const reflectedAlps=`
 uniform highp sampler2D alpineStrip;
 uniform float stripCount;
-vec3 alpineGlass(vec3 ray,float strip,vec3 sun,float noon,float blur){
+vec3 alpineGlass(vec3 ray,float strip,vec3 sun,float noon){
   float horizontal=max(.001,length(ray.xz));
-  float v=clamp(.43+ray.y/horizontal,.005+blur,.995-blur);
+  // Keep both filtered levels inside the station strip. At level 2
+  // half a texel spans two rows of the original panorama.
+  float pad=2./${stripHeight}.;
+  float v=clamp(.43+ray.y/horizontal,pad,1.-pad);
   vec2 uv=vec2(.5+atan(ray.z,ray.x)*.15915494,(strip+v)/stripCount);
-  vec4 ridge=textureLod(alpineStrip,uv,0.);
-  // Average the reflected terrain before lighting it. Keep all taps
-  // inside this station's row, even when looking straight up or down.
-  if(blur>0.){
-    vec2 stepUV=vec2(blur*.18,blur/stripCount);
-    ridge=(ridge*2.+textureLod(alpineStrip,uv+stepUV,0.)+textureLod(alpineStrip,uv-stepUV,0.)
-      +textureLod(alpineStrip,uv+vec2(stepUV.x,-stepUV.y),0.)
-      +textureLod(alpineStrip,uv+vec2(-stepUV.x,stepUV.y),0.))/6.;
-  }
+  vec4 ridge=textureLod(alpineStrip,uv,1.55);
+  // Recover terrain values without mixing the empty sky into the normals.
+  ridge.rgb/=max(ridge.a,.001);
+  ridge.a=smoothstep(.30,.70,ridge.a);
   float ambient=smoothstep(-.1,.16,sun.y);
   float daylight=smoothstep(.0,.16,sun.y);
   vec3 sky=mix(vec3(.81,.39,.23),vec3(.57,.75,.96),noon);
@@ -102,9 +104,6 @@ vec3 alpineGlass(vec3 ray,float strip,vec3 sun,float noon,float blur){
   vec3 scene=mix(sky,ground,ridge.a);
   float sunspot=pow(clamp(dot(ray,sun),0.,1.),480.)*daylight;
   return scene+sunspot*vec3(2.,1.45,.87)*(1.-ridge.a);
-}
-vec3 alpineGlass(vec3 ray,float strip,vec3 sun,float noon){
-  return alpineGlass(ray,strip,sun,noon,0.);
 }
 `;
 
