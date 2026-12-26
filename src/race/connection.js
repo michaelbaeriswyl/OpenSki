@@ -4,16 +4,22 @@ import { grace } from './rules.js';
 // Credentials live in this tab. Only the invitation goes into a link.
 // Reconnect with a personal seat key, never by joining a second time.
 export function connect(request, events) {
-  let socket, seat, closed = false, timeout, retry, lastSeen;
+  let socket, seat, closed = false, timeout, retry, lastPong;
   let deadline = 0, offset = 0, best = Infinity;
   const now = () => performance.now() + offset;
 
   function send(message) {
-    if (socket?.readyState === WebSocket.OPEN && socket.bufferedAmount < 8192) {
-      socket.send(JSON.stringify(message));
-      return true;
+    if (socket?.readyState !== WebSocket.OPEN) return false;
+    // Drop replaceable positions early so draining the queue won't flood the
+    // room. Keep space for loaded, recover and reset acknowledgements. The
+    // socket preserves their order and a new connection uses a fresh snapshot.
+    if (message.type === 'move' && socket.bufferedAmount >= 2048) return false;
+    if (socket.bufferedAmount >= 9216) {
+      if (!closed) disconnected();
+      return false;
     }
-    return false;
+    socket.send(JSON.stringify(message));
+    return true;
   }
   function close() {
     closed = true;
@@ -27,45 +33,54 @@ export function connect(request, events) {
     const url = new URL('/_race/' + (seat?.room ?? request.room ?? 'new'), location.origin);
     url.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
     socket = new WebSocket(url);
-    lastSeen = performance.now();
-    timeout = setTimeout(() => socket.close(), 8000);
+    lastPong = performance.now();
+    timeout = setTimeout(disconnected, 8000);
     socket.onopen = () => {
       send({ type: 'join', ...(seat ? { resume: seat.resume } : request), count: allowsCounts() });
       send({ type: 'ping', stamp: performance.now() });
     };
     socket.onmessage = e => {
       if (closed) return;
-      lastSeen = performance.now();
+      const received = performance.now();
       const data = JSON.parse(e.data);
       if (data.type === 'seat') {
         clearTimeout(timeout);
         deadline = 0;
         best = Infinity;
-        offset = data.now - lastSeen;
+        offset = data.now - received;
         seat = data;
       } else if (data.type === 'pong') {
-        const rtt = lastSeen - data.stamp;
+        lastPong = received;
+        const rtt = received - data.stamp;
         if (rtt < best) {
-          offset = data.now - lastSeen + rtt / 2;
+          offset = data.now - received + rtt / 2;
           best = rtt;
         }
       } else if (seat) events.message(data, seat);
     };
-    socket.onclose = e => {
-      clearTimeout(timeout);
-      if (closed) return;
-      if (!deadline) deadline = performance.now() + grace;
-      if (!seat || e.code === 4001 || performance.now() >= deadline) {
-        close();
-        events.error(e.code === 4001 && e.reason || 'Couldn’t connect');
-      } else {
-        events.reconnecting();
-        retry = setTimeout(open, 650);
-      }
-    };
+    socket.onclose = disconnected;
+  }
+  function disconnected(e = {}) {
+    clearTimeout(timeout);
+    if (closed) return;
+    // A stalled write can also delay the close handshake. Detach the old
+    // socket before resuming the seat so late frames cannot affect the race.
+    socket.onopen = socket.onmessage = socket.onclose = null;
+    socket.close();
+    socket = null;
+    if (!deadline) deadline = performance.now() + grace;
+    if (!seat || e.code === 4001 || performance.now() >= deadline) {
+      close();
+      events.error(e.code === 4001 && e.reason || 'Couldn’t connect');
+    } else {
+      events.reconnecting();
+      retry = setTimeout(open, 650);
+    }
   }
   const pulse = setInterval(() => {
-    if (performance.now() - lastSeen > 10000) socket.close();
+    // Incoming race frames alone cannot prove our messages reach the room.
+    if (!socket) return;
+    if (performance.now() - lastPong > 10000) disconnected();
     else send({ type: 'ping', stamp: performance.now() });
   }, 3000);
   open();

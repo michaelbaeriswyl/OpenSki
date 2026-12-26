@@ -33,13 +33,9 @@ try{
   assert.ok(await p.isHidden('#credits'));
   assert.equal(await p.locator('.brand i').count(),0);
   assert.equal(await p.locator('#result .brand svg circle').count(),1);
-  const backdrop=await p.evaluate(async()=>{
-    const image=new Image();
-    image.src=getComputedStyle(document.body).backgroundImage.match(/^url\("([^"]+)"\)/)[1];
-    await image.decode();
-    return [image.naturalWidth,image.naturalHeight];
-  });
-  assert.deepEqual(backdrop,[2560,1520],'unexpected summit cover resolution');
+  await p.waitForSelector('#mountain.live');
+  assert.equal(await p.evaluate(()=>getComputedStyle(document.body).backgroundImage.includes('url(')),false,
+    'The live summit should be the only mountain backdrop');
   assert.equal(await p.innerText('.region strong'),'Schwarzsee, Switzerland');
   assert.ok(!await p.isVisible('#map')&&await p.isVisible('#mapToggle'));
   assert.equal(await p.locator('#preview,#previewBar,#drop').count(),0);
@@ -247,7 +243,7 @@ try{
     await shot(sport+'-start');
     await expectMode('ski');
     assert.equal(await p.innerText('[data-key=Space]'),sport==='flight'?'Descend':'Jump');
-    const drive={board:'Pump',flight:'Speed bar',speed:'Boost',ski:'Push'}[sport];
+    const drive={board:'Pump',flight:'Speed',speed:'Boost',ski:'Push'}[sport];
     assert.equal(await p.textContent('[data-key=KeyW]'),drive);
     assert.equal(await p.textContent('#help span:nth-child(2)'),'W '+drive);
     if(sport==='flight'){
@@ -256,7 +252,7 @@ try{
     }
     if(sport==='speed'){
       assert.equal(parseInt(await p.innerText('#length')),0);
-      assert.match(await p.innerText('#help'),/Brake \/ pull up/i);
+      assert.equal(await p.textContent('#help span:nth-child(3)'),'S Brake');
     }
     await p.keyboard.down('KeyW');
     await p.waitForFunction(()=>parseInt(document.querySelector('#length').innerText)>5);
@@ -264,7 +260,9 @@ try{
       assert.equal(await p.textContent('[data-key=KeyW]'),'Tuck');
       await p.waitForFunction(()=>parseInt(document.querySelector('#length').innerText)>7);
       await p.keyboard.down('Space');
-      await p.waitForFunction(()=>document.querySelector('[data-key=KeyS]').textContent==='Pull up');
+      await p.waitForFunction(()=>document.querySelector('[data-key=KeyS]').textContent==='Flare');
+      assert.deepEqual(await p.locator('#help span').allTextContents(),
+        ['A / D Bank','W Dive','S Flare','Space Descend','R Restart','Esc Pause']);
       assert.equal(await p.textContent('[data-key=KeyW]'),'Dive');
       assert.ok(await p.isEnabled('[data-key=Space]'));
       assert.equal(await p.textContent('[data-key=Space]'),'Descend');

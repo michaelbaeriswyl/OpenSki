@@ -319,14 +319,15 @@ export function raceMenu(game, routeIds, relief, raceButton) {
     seat = identity;
     self = room.players.find(p => p.id === seat.id);
     if (!self) return error('Race ended');
+    const resumed = disconnected;
+    disconnected = false;
     if (room.phase === 'lobby') {
-      if (active || disconnected) {
+      if (active || resumed) {
         active = null;
         cue.textContent = position.textContent = '';
         racing(false);
         game.home();
       }
-      disconnected = false;
       selected = room.route;
       lobby();
     } else {
@@ -335,7 +336,7 @@ export function raceMenu(game, routeIds, relief, raceButton) {
         game.freeze();
         cue.textContent = '';
         results();
-      } else if (!active || disconnected) {
+      } else if (!active || resumed) {
         hide();
         const motion = new Map();
         for (const p of room.players) if (p.id !== seat.id) motion.set(p.id, riderMotion(p.pose));
@@ -344,9 +345,8 @@ export function raceMenu(game, routeIds, relief, raceButton) {
         running = false;
         next = 0;
         game.launch(active, self.pose);
-        send('loaded');
+        if (room.phase === 'loading') send('loaded');
       }
-      disconnected = false;
     }
   }
   function pause() {

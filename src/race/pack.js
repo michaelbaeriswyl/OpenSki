@@ -31,6 +31,8 @@ export function riderPack(root, parts, capacity) {
     };
     const mesh = new T.InstancedMesh(geometry, surface, capacity);
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+    // Allocate the instance colour attribute before compiling the shader.
+    mesh.setColorAt(0, material.color);
     // Visibility is checked per rider. A cached sphere at the starting grid
     // would otherwise cull moving limbs independently.
     mesh.frustumCulled = false;
@@ -38,24 +40,39 @@ export function riderPack(root, parts, capacity) {
     return mesh;
   });
 
-  let count = 0;
+  const slots = [];
+  let count = 0, first = true, repaint = false, fade = false;
   return {
     add(parts, opacity, jacket) {
-      coverage.setX(count, opacity);
+      const changed = slots[count] !== parts;
+      if (changed) {
+        slots[count] = parts;
+        repaint = true;
+      }
+      if (coverage.getX(count) !== Math.fround(opacity)) {
+        coverage.setX(count, opacity);
+        fade = true;
+      }
       for (let i = 0; i < meshes.length; i++) {
         meshes[i].setMatrixAt(count, parts[i].matrixWorld);
-        meshes[i].setColorAt(count, parts[i].userData.deckAccents ? jacket : parts[i].material.color);
+        if (changed) meshes[i].setColorAt(count, parts[i].userData.deckAccents ? jacket : parts[i].material.color);
       }
       count++;
     },
     flush() {
-      coverage.needsUpdate = true;
+      if (fade) coverage.needsUpdate = true;
       for (const mesh of meshes) {
         mesh.count = count;
-        mesh.visible = count > 0;
-        mesh.instanceMatrix.needsUpdate = true;
-        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        // Prepare buffers and shaders on the grid, before the first overtake.
+        // Three.js skips the draw itself when there are zero instances.
+        mesh.visible = first || count > 0;
+        if (count) {
+          if (mesh.boundingSphere?.isEmpty()) mesh.boundingSphere = null;
+          mesh.instanceMatrix.needsUpdate = true;
+          if (repaint) mesh.instanceColor.needsUpdate = true;
+        }
       }
+      first = repaint = fade = false;
       count = 0;
     }
   };

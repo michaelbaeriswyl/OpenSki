@@ -140,20 +140,21 @@ async function init(){
     if(sport==='flight'||sport==='speed')state.wind=alpineAir(hour.valueAsNumber,day);
     return Object.assign(state,{sport,jacket,hour:hour.valueAsNumber,date:day});
   }
-  let waiting=false;
-  const brakeButton=document.querySelector('[data-key=KeyS]');
-  const boostButton=document.querySelector('[data-key=KeyW]');
-  const jumpButton=document.querySelector('[data-key=Space]');
-  function setControls(walking=false){
+  let waiting=false,flying=false;
+  function setControls(walking=false,announce=true){
     const flight=sport==='flight',board=sport==='board',speed=sport==='speed';
     el('finish').hidden=!walking;
     el('journey').textContent=flight?'Flown':'Distance';
     el('measure').textContent=walking?'Walked':flight?'Clearance':'Descent';
     waiting=speed&&!s.launched;
-    const labels=walking?['Back','Walk','Finish']:flight?['Brake','Speed bar','Descend']:[speed&&s.air?'Pull up':'Brake',speed?(waiting?'Boost':s.air?'Dive':'Tuck'):board?'Pump':'Push',speed&&s.air?'Descend':'Jump'];
-    ['KeyS','KeyW','Space'].forEach((key,i)=>document.querySelector('[data-key='+key+']').textContent=labels[i]);
-    const actions=[['A / D',walking?'Turn':flight?'Bank':speed?'Carve / bank':'Carve'],['W',speed?(waiting?'Boost':'Tuck / dive'):labels[1]],['S',speed?'Brake / pull up':labels[0]],
-      ['Space',speed?'Jump / descend':labels[2]],['R','Restart'],['Esc','Pause']];
+    flying=speed&&!!s.air;
+    const [turn,drive,brake,action]=walking?['Turn','Walk','Back','Finish']:
+      flight?['Bank','Speed','Brake','Descend']:
+      flying?['Bank','Dive','Flare','Descend']:
+      ['Carve',speed?(waiting?'Boost':'Tuck'):board?'Pump':'Push','Brake','Jump'];
+    for(const [key,label] of [['KeyS',brake],['KeyW',drive],['Space',action]])
+      document.querySelector('[data-key='+key+']').textContent=label;
+    const actions=[['A / D',turn],['W',drive],['S',brake],['Space',action],['R','Restart'],['Esc','Pause']];
     if(usingPad){
       const buttons=['Stick','RT','LT','A / ×','Y / △','Menu'];
       actions.forEach((a,i)=>a[0]=buttons[i]);
@@ -163,6 +164,7 @@ async function init(){
       const pair=document.createElement('span'),kbd=document.createElement('kbd');
       kbd.textContent=key;pair.append(kbd,' '+action);return pair;
     }));
+    if(!announce)return;
     // Briefly show new bindings on launch and again when the pilot can walk.
     el('help').getAnimations().forEach(animation=>animation.cancel());
     el('help').hidden=flight&&!walking;
@@ -260,11 +262,7 @@ async function init(){
     }
     if(sport==='speed'){
       if(waiting&&s.launched)setControls();
-      const boost=waiting?'Boost':s.air?'Dive':'Tuck',brake=s.air?'Pull up':'Brake';
-      if(boostButton.textContent!==boost)boostButton.textContent=boost;
-      if(brakeButton.textContent!==brake)brakeButton.textContent=brake;
-      const action=s.air?'Descend':'Jump';
-      if(jumpButton.textContent!==action)jumpButton.textContent=action;
+      else if(flying!==!!s.air)setControls(false,false);
     }
     reading('down',Math.round(s.walk?.travel??(sport==='flight'?s.air:s.descent))+' m');
     reading('length',Math.round(s.travel)+' m');

@@ -38,6 +38,12 @@ export function relief({dem,canopy,water,roofs}){
     const d=Math.min(999,z+1)*1000,e=Math.min(999,z+2)*1000;
     for(let x=0;x<1000;x++)cover[c+x]=(row[a+x]+row[b+x]+row[c+x]+row[d+x]+row[e+x])*.6375;
   }
+  // Reuse the canopy scratch space. The two elevation encodings have
+  // different minima, and contour lines repeat every 1000 decimetres.
+  const levels=new Float64Array(row.buffer,0,65536),lines=new Float64Array(row.buffer,65536*8,1000);
+  const min=dem instanceof Int16Array?-32768:0;
+  for(let i=0;i<levels.length;i++)levels[i]=clamp((i+min-low)/range,0,1)*.83;
+  for(let i=0;i<lines.length;i++)lines[i]=.055*Math.max(0,1-Math.min(i,1000-i)/25);
   for(let top=0;top<1500;top+=rows){
     for(let y=top;y<top+rows;y++)for(let x=0;x<1500;x++){
       const i=6000*y+x*2+3001,j=4*((y-top)*1500+x),a=dem[i];
@@ -49,9 +55,7 @@ export function relief({dem,canopy,water,roofs}){
       const shade=(.60+.86*dx+.60*dz)/Math.sqrt(1+1.65*(dx*dx+dz*dz));
       const ridge=clamp((4*a-dem[i+sx]-dem[i-sx]-dem[i+r]-dem[i-r])/1100,-.6,.6);
       const woods=cover[Math.floor(y*2/3)*1000+Math.floor(x*2/3)]/255;
-      const contour=Math.abs(a-Math.round(a/1000)*1000);
-      const level=clamp((a-low)/range,0,1);
-      const light=clamp((shade-.60)*.52+level*.83+.21+ridge*.29-.055*Math.max(0,1-contour/25),-.35,1);
+      const light=clamp((shade-.60)*.52+levels[a-min]+.21+ridge*.29-lines[Math.abs(a)%1000],-.35,1);
       const shore=water[i]&&(!water[i-18000]||!water[i+18000]||!water[i-6]||!water[i+6]);
       image.data[j]=water[i]?(shore?198:55):120+139*light-woods*48;
       image.data[j+1]=water[i]?(shore?242:158):169+88*light-woods*36;

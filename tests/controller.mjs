@@ -87,8 +87,8 @@ try{
   await tap(15);assert.equal(await selection(),'speed');
   await tap(9);await tap(9);await mode('ski');
   assert.equal(await page.textContent('#help span:nth-child(2)'),'RT Boost');
-  assert.equal(await page.textContent('#help span:nth-child(3)'),'LT Brake / pull up');
-  assert.equal(await page.textContent('#help span:nth-child(4)'),'A / × Jump / descend');
+  assert.equal(await page.textContent('#help span:nth-child(3)'),'LT Brake');
+  assert.equal(await page.textContent('#help span:nth-child(4)'),'A / × Jump');
   await set([7]);await page.waitForFunction(()=>parseInt(document.querySelector('#length').textContent)>5);await set();
   await tap(9);await mode('paused');await tap(13);await tap(15);await tap(0);await mode('map');
   for(let i=0;i<3;i++)await tap(12);
