@@ -66,6 +66,8 @@ export function stationSites(land){
 export function terminal(site,sky,strip){
   const {x,y,z,angle,upper,name,roof}=site;
   const parts=[],steel=0x56616b,iron=0x26323d,snow=0xe7eef5,glass=0x355467;
+  // Keep the carrier and lower terminals on their existing finishes.
+  let housing=upper;
   const add=(g,color,a,b,c)=>{
     g.translate(a,b,c);
     const rgb=new T.Color(color),count=g.attributes.position.count;
@@ -73,7 +75,8 @@ export function terminal(site,sky,strip){
     for(let i=0;i<count;i++)tint.setXYZ(i,rgb.r,rgb.g,rgb.b);
     g.setAttribute('color',tint);
     // Per-piece finish, independent of the tint and the shared draw.
-    const kind=color===glass||color===0x456277?2:color===steel||color===iron?1:0;
+    const kind=color===glass||color===0x456277?(housing?4:2):
+      color===steel||color===iron?(housing?3:1):color===0xe89832?5:0;
     g.setAttribute('finishKind',new T.Uint8BufferAttribute(new Uint8Array(count).fill(kind),1));
     parts.push(g);
   };
@@ -120,6 +123,9 @@ export function terminal(site,sky,strip){
     }
   }
   for(const side of [-1,1]){
+    // Continue the glass across the exposed ends of the service core.
+    if(upper&&roof<8.7)for(const offset of [-.71,.71])
+      box(glass,offset,(roof+10.24)/2,side*(deck*.305+.02),1.34,9.32-roof,.06);
     for(let i=-4;i<=4;i++)box(steel,side*3.79,roof+.83,deck*i/8,.08,1.16,.08);
     for(const k of [-1,1]){
       box(steel,side*3.79,(roof+10.5)/2,k*(deck/2-.64),.18,10.5-roof,.23);
@@ -129,6 +135,7 @@ export function terminal(site,sky,strip){
     box(upper?0xe89832:0xc44725,side*3.86,roof+.17,0,.12,.17,deck);
   }
   if(site.grip){
+    housing=false;
     const {x:a,y:b,z:c}=site.grip;
     box(steel,a,b,c,.25,.23,.52);
     box(iron,a,b-1.02,c,.11,2.02,.12);
@@ -161,7 +168,7 @@ export function terminal(site,sky,strip){
       .replace('#include <roughnessmap_fragment>',`
         #include <roughnessmap_fragment>
         float polish=edStationFinish*(1.-smoothstep(50.,126.,length(vViewPosition)));
-        roughnessFactor-=polish*min(.115,.076*panel.z);
+        roughnessFactor-=polish*(panel.z>2.5?.22:min(.115,.076*panel.z));
       `).replace('#include <opaque_fragment>',`
         // The strip of windows under the return hood catches a broad
         // snow reflection. Recess the perimeter behind the metal seals.
@@ -170,7 +177,31 @@ export function terminal(site,sky,strip){
           float horizon=smoothstep(-.18,.28,dot(reflectedRay,viewMatrix[1].xyz));
           outgoingLight+=polish*(mix(vec3(.076,.084,.098),vec3(.012,.031,.065),horizon)-.14*outgoingLight);
         }
-        if(panel.z>1.5){
+        if(panel.z>2.5 && polish>0.){
+          // The upper wall sits well above eye level. Cant the glazing
+          // toward the piste so its reflection crosses the local skyline.
+          vec3 look=normalize(vViewPosition);
+          vec3 n=normal*mat3(viewMatrix);
+          vec3 ray=reflect(-look,normal)*mat3(viewMatrix);
+          float grazing=1.-saturate(dot(look,normal));
+          float rim=grazing*grazing;
+          if(panel.z>3.5 && panel.z<4.5){
+            vec2 inset=min(panel.xy,1.-panel.xy);
+            float edge=min(inset.x,inset.y);
+            float seal=smoothstep(.012,.068,edge);
+            ray.y-=(1.-abs(n.y))*(.14+.012*(panel.y-.5)+.008*(1.-seal));
+            ray=normalize(ray);
+            vec3 scene=alpineGlass(ray,stripRow,glassSun,glassNoon,.005);
+            scene=riderGlass(scene,cameraPosition-vViewPosition*mat3(viewMatrix),ray);
+            vec3 pane=mix(outgoingLight*.35,scene*vec3(.72,.87,1.),.42+.40*rim);
+            outgoingLight=mix(outgoingLight,pane*(.36+.64*seal),saturate(glassAmount*polish));
+          }else{
+            // Broad reflections on coated steel and a softer sheen on paint.
+            vec3 scene=alpineGlass(ray,stripRow,glassSun,glassNoon,.005);
+            float coat=panel.z>4.5?.09:.07+.68*diffuseColor.g;
+            outgoingLight=mix(outgoingLight,scene,saturate(polish*(coat+.18*rim)));
+          }
+        }else if(panel.z>1.5 && panel.z<2.5){
           vec3 look=normalize(vViewPosition);
           vec3 ray=reflect(-look,normal)*mat3(viewMatrix);
           float grazing=1.-saturate(dot(look,normal));

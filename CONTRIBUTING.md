@@ -45,7 +45,7 @@ Switch directions, then lift both thumbs. Steering should settle without a copy 
 
 Run `npm run check:runs -- schwarzsee --defaultStart --route=named` to test the default start in all four sports and replay named descents on skis and snowboard.
 
-Omit `--defaultStart` to check every start. The straight-ahead test currently flags Village. Speed Flyer meets a building there, and the slope is too flat for the downhill target.
+Omit `--defaultStart` to check every start. Lake view starts on a gentle section of Riggisalp blue. In the straight-ahead test, the skier, snowboarder and Speed Flyer descend less than the target of 10 m in 12 seconds. The test also flags Village. Speed Flyer meets a building there, and the slope is too flat for the downhill target.
 
 ## Open a pull request
 

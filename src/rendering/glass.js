@@ -78,11 +78,19 @@ function glassPixels(land,stations,w,h,rows){
 export const reflectedAlps=`
 uniform highp sampler2D alpineStrip;
 uniform float stripCount;
-vec3 alpineGlass(vec3 ray,float strip,vec3 sun,float noon){
+vec3 alpineGlass(vec3 ray,float strip,vec3 sun,float noon,float blur){
   float horizontal=max(.001,length(ray.xz));
-  float v=clamp(.43+ray.y/horizontal,.005,.995);
+  float v=clamp(.43+ray.y/horizontal,.005+blur,.995-blur);
   vec2 uv=vec2(.5+atan(ray.z,ray.x)*.15915494,(strip+v)/stripCount);
   vec4 ridge=textureLod(alpineStrip,uv,0.);
+  // Average the reflected terrain before lighting it. Keep all taps
+  // inside this station's row, even when looking straight up or down.
+  if(blur>0.){
+    vec2 stepUV=vec2(blur*.18,blur/stripCount);
+    ridge=(ridge*2.+textureLod(alpineStrip,uv+stepUV,0.)+textureLod(alpineStrip,uv-stepUV,0.)
+      +textureLod(alpineStrip,uv+vec2(stepUV.x,-stepUV.y),0.)
+      +textureLod(alpineStrip,uv+vec2(-stepUV.x,stepUV.y),0.))/6.;
+  }
   float ambient=smoothstep(-.1,.16,sun.y);
   float daylight=smoothstep(.0,.16,sun.y);
   vec3 sky=mix(vec3(.81,.39,.23),vec3(.57,.75,.96),noon);
@@ -94,6 +102,9 @@ vec3 alpineGlass(vec3 ray,float strip,vec3 sun,float noon){
   vec3 scene=mix(sky,ground,ridge.a);
   float sunspot=pow(clamp(dot(ray,sun),0.,1.),480.)*daylight;
   return scene+sunspot*vec3(2.,1.45,.87)*(1.-ridge.a);
+}
+vec3 alpineGlass(vec3 ray,float strip,vec3 sun,float noon){
+  return alpineGlass(ray,strip,sun,noon,0.);
 }
 `;
 
