@@ -2,6 +2,8 @@
 import { build } from 'esbuild';
 import { copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 
+const {version} = JSON.parse(readFileSync('package.json', 'utf8'));
+if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('Invalid release version');
 const icons = JSON.parse(readFileSync('website/agent-icons.json', 'utf8'));
 if (!Array.isArray(icons) || icons.length !== 4 || new Set(icons).size !== icons.length ||
     icons.some(name => typeof name !== 'string' || !/^[a-z0-9-]+\.svg$/.test(name)))
@@ -57,6 +59,8 @@ for (const path of Object.keys(bundle.metafile.inputs))
   if (!['website/site.js', 'src/app/count.js'].includes(path)) throw Error('Unexpected homepage dependency: ' + path);
 for (const [name, source] of files) {
   if (name === 'site.js') writeFileSync(output + name, bundle.outputFiles[0].contents);
+  else if (name === 'index.html')
+    writeFileSync(output + name, readFileSync(source, 'utf8').replaceAll('{{VERSION}}', version));
   else copyFileSync(source, output + name);
 }
 writeFileSync(output + '_headers', headers.join('\n') + '\n');

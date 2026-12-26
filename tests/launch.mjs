@@ -17,6 +17,9 @@ const expected = ['index.html','about.html','play.html','site.css','site.js','_h
 assert.deepEqual(readdirSync(dir,{recursive:true}).sort(), expected.sort());
 assert.ok(readFileSync(dir+'play.html').equals(readFileSync('pages-dist/index.html')));
 const game = readFileSync(dir+'play.html','utf8');
+const {version} = JSON.parse(readFileSync('package.json','utf8'));
+assert.ok(game.includes(`id="version">v${version}</small>`));
+assert.ok(readFileSync(dir+'index.html','utf8').includes(`/releases/tag/v${version}">v${version}</a>`));
 const multiplayer = process.argv.includes('--multiplayer');
 assert.equal(game.includes('/_race/'), multiplayer);
 let total = Buffer.byteLength(game);
