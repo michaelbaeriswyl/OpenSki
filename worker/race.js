@@ -30,7 +30,7 @@ export class Race {
   join(message, host, now) {
     if (message.resume) {
       const p = this.players.find(p => p.secret === message.resume);
-      if (!p || p.out || p.until === Infinity || (p.until && now >= p.until)) return 'Seat expired';
+      if (!p || (p.out && this.phase !== 'results') || p.until === Infinity || (p.until && now >= p.until)) return 'Seat expired';
       p.secret = crypto.randomUUID();
       p.until = 0;
       return p;

@@ -45,6 +45,7 @@ function fixture(t) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
   const room = new RaceRoom();
   const counts = [];
+  room.env = { COUNTS: { getByName: () => ({ fetch: async () => ({ ok: true }) }) } };
   room.count = label => counts.push(label);
   function open(path = 'join', headers) {
     return room.fetch(new Request('https://race.internal/' + path, { headers })).webSocket;
@@ -174,4 +175,44 @@ test('withdrawal and browser preferences persist when a seat is recovered', t =>
   excluded.receive({ ...join, resume: host.sent[0].resume });
   open().receive({ ...join, resume: excluded.sent[0].resume });
   assert.ok(room.race.players.every(p => p.counted === false));
+});
+
+test('heartbeats do not keep an idle lobby open', t => {
+  const { pair, room, advance } = fixture(t);
+  const { host, guest } = pair();
+  let a, b;
+  for (let i = 0; i < 200; i++) {
+    a = host.ping(a);
+    b = guest.ping(b);
+    advance(3000);
+  }
+  assert.equal(room.race, null);
+  assert.equal(host.reason, 'Race ended');
+});
+
+test('an unfinished rider can recover results and a rematch needs fresh capacity', async t => {
+  const { pair, room, advance, open } = fixture(t);
+  const { host, guest } = pair();
+  start(host, guest);
+  const resume = host.sent[0].resume;
+  room.race.ends = Date.now() + 1000;
+  room.drop(host);
+  advance(2000);
+  const fresh = open();
+  fresh.receive({ type: 'join', resume });
+  assert.equal(fresh.sent.at(-1).phase, 'results');
+  assert.equal(fresh.sent.at(-1).players[0].out, true);
+  let status = 429;
+  room.env.COUNTS.getByName = () => ({ fetch: async () => ({
+    ok: status === 204, status, headers: new Headers({ 'X-Budget-Day': '2026-12-31' })
+  }) });
+  const again = { type: 'again', round: 0, route: 0 };
+  fresh.receive(again);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(fresh.sent.at(-1).text, 'Daily race limit reached');
+  status = 204;
+  fresh.receive(again);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(fresh.sent.at(-1).phase, 'lobby');
+  assert.equal(room.race.round, 1);
 });

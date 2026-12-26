@@ -33,6 +33,7 @@ const accept = { limit: async ({ key }) => { keys.push(key); return { success: t
 const deny = { limit: async () => ({ success: false }) };
 const env = {
   MULTIPLAYER: 'true', RACE_LIMIT: accept, RACE_CREATE_LIMIT: accept,
+  COUNTS: { getByName: () => ({ fetch: async () => new Response(null, { status: 204, headers: { 'X-Budget-Day': '2026-01-01' } }) }) },
   ASSETS: { fetch: () => new Response('game') },
   RACES: {
     idFromName: name => name,

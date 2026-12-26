@@ -39,6 +39,10 @@ Check the Worker name, routes and existing migrations. The example keeps `DailyC
 
 The example allows 60 host attempts and 60 join attempts per IP per minute. It also limits new rooms to 60 per minute across all addresses at each Cloudflare location. Guests can still join when that limit is reached. [Cloudflare rate limits](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/) are approximate. Monitor Worker and Durable Object usage separately. Active rooms use compute time for up to an hour.
 
+Set `RACE_DAILY_BUDGET` to a positive integer for each deployment. Without it new rooms stay closed. The example allows 20,000 units per UTC day. Each room or rematch spends 50 units and reserves 2,700 more until results or closure. Every 30 seconds and on closure the room adds one unit for reporting, one per 20 incoming messages and one per three active seconds, rounding up. Only aggregate capacity is stored, including traffic excluded from player statistics. The authenticated counts report shows today's usage and reservations.
+
+This estimate controls admission. Check actual account-wide usage separately. Existing races can finish, and other services, connection attempts and delayed reports can use additional capacity. Inactive lobbies close after ten minutes and results after three.
+
 To stop new connections, set `MULTIPLAYER` to `"false"` and publish the updated Worker. This also blocks reconnects. Existing sockets may stay open. To remove the button, rebuild with `npm run build:launch` and publish those assets. Keep the multiplayer config and its migration history once `v2` has been applied.
 
 ## See how people play

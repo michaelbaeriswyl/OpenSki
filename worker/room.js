@@ -1,3 +1,4 @@
+import { reserve } from './admission.js';
 import { DurableObject } from 'cloudflare:workers';
 import pistes from '../mountains/schwarzsee/pistes.json';
 import routes from '../mountains/schwarzsee/races.json';
@@ -24,11 +25,27 @@ export class RaceRoom extends DurableObject {
     } catch { /* A missing or unavailable counter must not interrupt the race. */ }
   }
 
+  // Batch metering off the movement path. Round up every 20 inbound messages,
+  // allow one request for reporting and one unit per three active seconds.
+  meter(now, release = false) {
+    const units = 1 + Math.ceil(this.messages / 20) + Math.ceil((now - this.reported) / 3000);
+    this.messages = 0;
+    this.reported = now;
+    const suffix = release && this.reserved ? '/' + this.reserved : '';
+    if (release) this.reserved = null;
+    this.env.COUNTS.getByName('daily').fetch('https://counts.internal/capacity/' + units + suffix,
+      { method: 'POST' }).then(res => { if (!res.ok) this.unavailable = true; }, () => { this.unavailable = true; });
+  }
+
   fetch(request) {
     const path = new URL(request.url).pathname;
     const host = path.startsWith('/new/');
     if (host && !this.race) {
       this.countedRound = -1;
+      this.reported = this.lastAction = Date.now();
+      this.messages = 0;
+      this.unavailable = false;
+      this.reserved = request.headers.get('X-Budget-Day');
       this.name = path.slice(5);
       this.race = new Race(runs, Date.now(), request.headers.get('X-Race-Invite'));
     }
@@ -64,6 +81,7 @@ export class RaceRoom extends DurableObject {
 
   message(socket, peer, data) {
     if (!this.clients.has(socket)) return;
+    this.messages++;
     const now = Date.now(), race = this.race;
     if (now >= peer.deadline) return this.drop(socket);
     peer.budget = Math.min(25, peer.budget + (now - peer.seen) * .02) - 1;
@@ -84,6 +102,7 @@ export class RaceRoom extends DurableObject {
         this.clients.delete(old);
         old.close(4001, 'Seat recovered');
       }
+      if (!m.resume) this.lastAction = now;
       peer.player = p;
       peer.deadline = now + receiptWindow;
       p.counted = p.counted !== false && !peer.exclude && m.count === true;
@@ -123,13 +142,37 @@ export class RaceRoom extends DurableObject {
         peer.finished = true;
         this.publish();
       }
+    } else if (m.type === 'again') {
+      if (!p.host || race.phase !== 'results' || m.round !== race.round || this.renewing ||
+          !Number.isInteger(m.route) || !runs[m.route]) return;
+      this.renewing = true;
+      reserve(this.env).then(({ day, reason }) => {
+        this.renewing = false;
+        if (day) this.reserved = day;
+        if (race !== this.race || !this.clients.has(socket) || this.unavailable) {
+          if (day) this.meter(Date.now(), true);
+          if (!this.clients.has(socket)) return;
+        }
+        if (reason || this.unavailable) {
+          this.send(socket, peer, { type: 'notice', text: reason || 'Racing temporarily unavailable' });
+        } else if (race.action(p, m, Date.now())) {
+          this.lastAction = Date.now();
+          this.publish();
+        }
+      });
     } else if (race.action(p, m, now)) {
+      this.lastAction = now;
       this.publish();
     }
   }
 
   publish() {
     const state = this.race.snapshot();
+    if (state.phase !== this.lastPhase) {
+      this.lastAction = Date.now();
+      this.lastPhase = state.phase;
+      if (state.phase === 'results') this.meter(this.lastAction, true);
+    }
     // Running begins with the countdown. Failed loads and reconnects are not starts.
     if (state.phase === 'running' && state.round !== this.countedRound) {
       this.countedRound = state.round;
@@ -170,7 +213,10 @@ export class RaceRoom extends DurableObject {
     const run = () => {
       this.timer = null;
       const now = Date.now(), race = this.race;
-      if (now - race.created >= 3600000) {
+      const idle = now - this.lastAction;
+      if (now - race.created >= 3600000 || (race.phase === 'lobby' && idle >= 600000) ||
+          (race.phase === 'results' && idle >= 180000)) {
+        this.meter(now, true);
         for (const socket of this.clients.keys()) socket.close(4001, 'Race ended');
         this.clients.clear();
         this.race = null;
@@ -193,7 +239,9 @@ export class RaceRoom extends DurableObject {
         for (const [socket, peer] of this.clients)
           if (peer.player && peer.pending < frameLimit) this.send(socket, peer, raw);
       }
-      if (this.clients.size || race.players.some(p => p.until && p.until < Infinity)) this.schedule();
+      const keep = this.clients.size || race.players.some(p => p.until && p.until < Infinity);
+      if (!keep || now - this.reported >= 30000) this.meter(now, !keep);
+      if (keep) this.schedule();
       else this.race = null;
     };
     this.timer = setTimeout(run, this.race.phase === 'running' ? 100 : 1000);

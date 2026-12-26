@@ -354,9 +354,15 @@ export function raceMenu(game, routeIds, relief, raceButton) {
   }
   function error(text) {
     exit();
-    show(text, 'Ask the host for a new link or ride solo.', [], [button('Back to start', exit, true)]);
+    const tip = text === 'Daily race limit reached' ? 'Try again after midnight UTC or ride solo.' :
+      text === 'Graphics unavailable' ? 'Use a browser with WebGL 2 enabled.' : 'Ask the host for a new link or ride solo.';
+    show(text, tip, [], [button('Back to start', exit, true)]);
   }
   function message(data, identity) {
+    if (data.type === 'notice') {
+      note.textContent = data.text === 'Daily race limit reached' ? 'Daily race limit reached. Try again after midnight UTC.' : data.text;
+      return;
+    }
     if (data.type === 'reset') {
       if (!active || room.phase !== 'running' || self.time != null) return;
       game.reset(data.pose);
@@ -406,7 +412,8 @@ export function raceMenu(game, routeIds, relief, raceButton) {
         racing(true);
         running = false;
         next = 0;
-        game.launch(active, self.pose);
+        try { game.launch(active, self.pose); }
+        catch { return error('Graphics unavailable'); }
         if (room.phase === 'loading') send('loaded');
       }
     }

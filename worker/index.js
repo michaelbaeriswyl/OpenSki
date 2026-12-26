@@ -1,3 +1,4 @@
+import { reserve } from './admission.js';
 import counts from './counts.js';
 import { raceKey, roomForInvite, validKey } from '../src/race/rules.js';
 export { DailyCounts } from './counts.js';
@@ -26,12 +27,25 @@ export default {
     } catch {
       return reject(503);
     }
+    let day;
+    if (create) {
+      const admission = await reserve(env);
+      day = admission.day;
+      const reason = admission.reason;
+      if (reason) {
+        // A failed HTTP upgrade exposes no reason to the browser.
+        const pair = new WebSocketPair();
+        pair[1].accept();
+        pair[1].close(4001, reason);
+        return new Response(null, { status: 101, webSocket: pair[0] });
+      }
+    }
     const code = create ? raceKey() : null;
     const room = create ? await roomForInvite(code) : key;
     const id = env.RACES.idFromName(room);
     // Never forward browser cookies, IP addresses or page URLs to a room.
     const exclude = request.headers.get('DNT') === '1' || request.headers.get('Sec-GPC') === '1';
     return env.RACES.get(id).fetch('https://race.internal/' + (create ? 'new/' + room : 'join'),
-      { headers: { Upgrade: 'websocket', ...(exclude && { 'X-No-Counts': '1' }), ...(create && { 'X-Race-Invite': code }) } });
+      { headers: { Upgrade: 'websocket', ...(exclude && { 'X-No-Counts': '1' }), ...(create && { 'X-Race-Invite': code, 'X-Budget-Day': day }) } });
   }
 };

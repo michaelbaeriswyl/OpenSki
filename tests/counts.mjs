@@ -13,7 +13,7 @@ const zero = { home: 0, play: 0, copy: 0, ski: 0, board: 0, flight: 0, speed: 0 
 
 // Use real SQLite and adapt the Workers APIs that Node 24 lacks.
 crypto.subtle.timingSafeEqual ??= timingSafeEqual;
-function fixture(t) {
+function fixture(t, settings) {
   t.mock.method(Date, 'now', () => Date.parse('2026-12-31T23:59:59Z'));
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
@@ -23,7 +23,7 @@ function fixture(t) {
     getAlarm: () => alarm,
     setAlarm: time => { alarm = time }
   };
-  const object = new DailyCounts({ storage });
+  const object = new DailyCounts({ storage }, settings);
   const forwarded = [];
   const env = {
     ASSETS: { fetch: request => new Response(request.url) },
@@ -281,4 +281,22 @@ test('private report totals only the approved fields and refuses redirects', asy
   const rows = await loadReport(token);
   assert.equal(rows.length, 3);
   assert.deepEqual(rows.at(-1), {UTC:'Total', Home:0, Game:0, Copies:0, Ski:2, Snowboard:0, Paraglide:1, 'Speed Flyer':0});
+});
+
+test('concurrent hosts reserve capacity and only their own UTC day can release it', async t => {
+  const { report, env, post } = fixture(t, { RACE_DAILY_BUDGET: '3000' });
+  const write = async path => (await env.COUNTS.getByName('daily').fetch(
+    'https://counts.internal/capacity/' + path, { method: 'POST' })).status;
+  assert.deepEqual(await Promise.all([write('open'), write('open')]), [204, 429]);
+  assert.equal((await report()).budget.rooms, 1);
+  assert.equal(await write('100/2026-12-31'), 204);
+  assert.equal(await write('open'), 204);
+  assert.equal(await write('100/2026-12-31'), 204);
+  assert.equal(await write('open'), 429);
+  assert.equal((await post('capacity/open')).status, 400);
+  assert.equal((await post('ski')).status, 204);
+  Date.now.mock.mockImplementation(() => Date.parse('2027-01-01T00:00:01Z'));
+  assert.equal(await write('open'), 204);
+  assert.equal(await write('3/2026-12-31'), 204);
+  assert.equal((await report()).budget.rooms, 1);
 });
