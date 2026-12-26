@@ -27,6 +27,8 @@ The private report includes separate daily totals for first sport, device, count
 
 These are approximate totals. Repeats and bots can count. The counter skips browsers that send Global Privacy Control or the older Do Not Track signal.
 
+When the race service has a COUNTS binding, it adds separate multiplayer totals. A room counts once when its host joins. New guests count once per seat. A race counts when the countdown starts, with one start per participating rider and one finish per rider who crosses the line. Rematches count as races. Reconnecting does not add another start. The report excludes riders who opt out at connection time. It stores no room keys, names or positions.
+
 The Worker saves daily totals for 30 days in one SQLite Durable Object. OpenSki stores no IP addresses, cookies, player IDs or prompt text. [Cloudflare](https://www.cloudflare.com/privacypolicy/) handles web requests, including IP addresses.
 
 For hosting, deploy the Worker with its assets. Set `COUNTS_TOKEN` as a Worker secret using 32 random bytes encoded as hex. Keep it out of Git and the browser. Without the secret, nobody can read the report.

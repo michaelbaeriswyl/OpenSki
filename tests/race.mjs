@@ -199,8 +199,8 @@ for (const sport of ['ski', 'board']) {
   const parts = [];
   scene.traverse(o => { if (o.isInstancedMesh) parts.push(o); });
   assert(parts.length && parts.length < 110);
-  const skis = parts.filter(mesh => mesh.geometry.attributes.skiAccent);
-  assert.equal(skis.length, sport === 'ski' ? 2 : 0);
+  const decks = parts.filter(mesh => mesh.geometry.attributes.deckAccent);
+  assert.equal(decks.length, sport === 'ski' ? 2 : 1);
   const step = () => {
     view.update(players[0].pose, 1/60);
     return parts.flatMap(o => Array.from(o.instanceMatrix.array.slice(0, 16)));
@@ -217,10 +217,10 @@ for (const sport of ['ski', 'board']) {
       else assert.deepEqual(mesh.instanceColor.array, mesh.userData.colors);
     }
   }
-  for (const ski of skis) {
+  for (const deck of decks) {
     for (const [index, id] of colors.slice(1).entries()) {
       const tip = new Color();
-      ski.getColorAt(index, tip);
+      deck.getColorAt(index, tip);
       assert.equal(tip.getHex(), jackets[id][0]);
     }
   }

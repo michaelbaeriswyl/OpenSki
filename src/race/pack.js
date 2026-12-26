@@ -13,16 +13,16 @@ export function riderPack(root, parts, capacity) {
     });
     // The shared ski deck keeps its base and stripes. Paint only its
     // accent vertices with this rider's jacket colour.
-    if (userData.skiAccents) {
+    if (userData.deckAccents) {
       const accent = new Float32Array(geometry.attributes.position.count);
-      for (const i of userData.skiAccents) accent[i] = 1;
-      geometry.setAttribute('skiAccent', new T.BufferAttribute(accent, 1));
+      for (const i of userData.deckAccents) accent[i] = 1;
+      geometry.setAttribute('deckAccent', new T.BufferAttribute(accent, 1));
       surface.defines = { ...surface.defines, RACE_SKI: 1 };
     }
     surface.onBeforeCompile = shader => {
-      if (userData.skiAccents) {
-        shader.vertexShader = 'attribute float skiAccent;\n' +
-          shader.vertexShader.replace('#include <color_vertex>', 'vColor = mix(color, instanceColor, skiAccent);');
+      if (userData.deckAccents) {
+        shader.vertexShader = 'attribute float deckAccent;\n' +
+          shader.vertexShader.replace('#include <color_vertex>', 'vColor = mix(color, instanceColor, deckAccent);');
       }
       shader.vertexShader = 'attribute float riderCoverage; varying float vCoverage;\n' +
         shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCoverage = riderCoverage;');
@@ -44,7 +44,7 @@ export function riderPack(root, parts, capacity) {
       coverage.setX(count, opacity);
       for (let i = 0; i < meshes.length; i++) {
         meshes[i].setMatrixAt(count, parts[i].matrixWorld);
-        meshes[i].setColorAt(count, parts[i].userData.skiAccents ? jacket : parts[i].material.color);
+        meshes[i].setColorAt(count, parts[i].userData.deckAccents ? jacket : parts[i].material.color);
       }
       count++;
     },

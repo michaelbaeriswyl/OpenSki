@@ -15,6 +15,6 @@ export function paintJacket(mount,name='Ember'){
   mount.traverse(({material,userData})=>{
     if(material?.name==='jacket')material.color.setHex(outer);
     if(material?.name==='trim')material.color.setHex(trim);
-    userData?.paintSkiEnds?.(outer);
+    userData?.paintDeckAccents?.(outer);
   });
 }

@@ -1,3 +1,4 @@
+import { allowsCounts } from '../app/count.js';
 import { grace } from './rules.js';
 
 // Credentials live in this tab. Only the invitation goes into a link.
@@ -29,7 +30,7 @@ export function connect(request, events) {
     lastSeen = performance.now();
     timeout = setTimeout(() => socket.close(), 8000);
     socket.onopen = () => {
-      send({ type: 'join', ...(seat ? { resume: seat.resume } : request) });
+      send({ type: 'join', ...(seat ? { resume: seat.resume } : request), count: allowsCounts() });
       send({ type: 'ping', stamp: performance.now() });
     };
     socket.onmessage = e => {

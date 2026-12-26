@@ -100,17 +100,25 @@ export class DailyCounts {
       this.initialized = true;
     }
     const now = Date.now();
-    if (request.method === 'GET') {
+    const url = new URL(request.url);
+    if (url.search || url.hash || request.body) return empty(400);
+    if (request.method === 'GET' && url.pathname === '/') {
       const days = this.sql.exec('SELECT * FROM daily WHERE day > ? ORDER BY day', day(now - retention));
       const breakdowns = [...this.sql.exec('SELECT * FROM breakdown WHERE day > ? ORDER BY day, kind, label', day(now - retention))];
       return Response.json({ days: [...days], ...(breakdowns.length ? {breakdowns} : {}) }, { headers });
     }
 
-    const parts = new URL(request.url).pathname.slice(1).split(':');
+    if (request.method !== 'POST') return empty(400);
+    // Only race rooms send these paths. The public event list stays separate.
+    const race = /^\/multiplayer\/(rooms|joins|ski|board|starts|finishes|rematches)(?:\/([1-8]))?$/.exec(url.pathname);
+    const parts = url.pathname.slice(1).split(':');
     const [name, source, country, platform] = parts;
-    if (request.method !== 'POST' || !events.includes(name)) return empty(400);
     const totals = [];
-    if (parts.length > 1) {
+    if (race) {
+      if (race[2] && race[1] !== 'starts') return empty(400);
+      totals.push(['multiplayer', race[1], Number(race[2] ?? 1)]);
+    } else if (!events.includes(name)) return empty(400);
+    else if (parts.length > 1) {
       if (!sports.includes(name) || !sources.includes(source)) return empty(400);
       if (source === 'again') {
         if (parts.length !== 2) return empty(400);
@@ -122,11 +130,13 @@ export class DailyCounts {
       }
     }
     // Separate counters, never one row per session. Keep all writes synchronous.
-    this.sql.exec(`INSERT INTO daily (day, ${name}) VALUES (?, 1)
+    // The daily row drives expiry even on days with only multiplayer traffic.
+    if (race) this.sql.exec('INSERT INTO daily (day) VALUES (?) ON CONFLICT(day) DO NOTHING', day(now));
+    else this.sql.exec(`INSERT INTO daily (day, ${name}) VALUES (?, 1)
       ON CONFLICT(day) DO UPDATE SET ${name} = ${name} + 1`, day(now));
-    for (const [kind, label] of totals) {
-      this.sql.exec(`INSERT INTO breakdown (day,kind,label,n) VALUES (?,?,?,1)
-        ON CONFLICT(day,kind,label) DO UPDATE SET n = n + 1`, day(now), kind, label);
+    for (const [kind, label, n = 1] of totals) {
+      this.sql.exec(`INSERT INTO breakdown (day,kind,label,n) VALUES (?,?,?,?)
+        ON CONFLICT(day,kind,label) DO UPDATE SET n = n + excluded.n`, day(now), kind, label, n);
     }
     const alarm = await this.storage.getAlarm();
     if (alarm === null || alarm > Date.parse(day(now)) + retention) await this.scheduleExpiry();

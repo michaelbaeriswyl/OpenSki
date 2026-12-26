@@ -168,6 +168,42 @@ export function shadowRig(){
   return {bind,parts,select,update,uniforms:{flight,caster:{value:center},bones:{value:bones}}};
 }
 
+// Share the terrain's shadow calculation. A second render target or a
+// shadow pass per player would be especially expensive on phones.
+export function raceShadows(surface,limit){
+  const stride=endpoints+1;
+  // Leave space for terrain, forest and local rider uniforms on small GPUs.
+  const capacity=Math.min(7,Math.max(0,Math.floor((limit-174)/stride)));
+  const data=new Float32Array(capacity*stride*4);
+  const count={value:0};
+  let enabled=false;
+  return {
+    begin(active){
+      count.value=0;
+      if(!capacity||active===enabled)return;
+      enabled=active;
+      if(active){
+        surface.defines.RACE_CASTERS=capacity;
+        surface.uniforms.raceBodies={value:data};
+        surface.uniforms.raceCount=count;
+      }else{
+        delete surface.defines.RACE_CASTERS;
+        delete surface.uniforms.raceBodies;
+        delete surface.uniforms.raceCount;
+      }
+      surface.needsUpdate=true;
+    },
+    add(binding,opacity){
+      if(count.value>=capacity||!enabled)return;
+      const offset=count.value++*stride*4;
+      binding.uniforms.caster.value.toArray(data,offset);
+      data[offset+3]=opacity;
+      const bones=binding.uniforms.bones.value;
+      for(let i=0;i<endpoints;i++)bones[i].toArray(data,offset+4+i*4);
+    }
+  };
+}
+
 export const shadowGLSL=`
 uniform bool flight;
 uniform vec3 caster;
@@ -182,19 +218,29 @@ float stripShade(vec3 d,vec3 up,float width){
   vec2 sine=edge*inversesqrt(edge*edge+max(h*h,.012*.012));
   return .5*(sine.x-sine.y);
 }
-vec2 shadow(vec3 p,vec3 up){
-  vec3 rel=p-caster;
+#ifdef RACE_CASTERS
+uniform int raceCount;
+uniform vec4 raceBodies[RACE_CASTERS * ${endpoints+1}];
+#endif
+vec2 riderShade(vec3 rel,vec3 up,int slot){
   float depth=-dot(rel,sun);
   vec3 q=rel+sun*depth;
   if(depth < -2. || depth > (flight?640.:38.) || dot(q,q)>(flight?132.:6.))return vec2(0.);
   float direct=0.,strips=0.,roundShade=0.;
   float blur=.012+max(depth,0.)*.009;
   for(int i=0;i<${endpoints};i+=2){
-    vec3 a=bones[i].xyz,b=bones[i+1].xyz-a;
-    float r=bones[i].w;
+    vec4 first=bones[i],last=bones[i+1];
+    #ifdef RACE_CASTERS
+      if(slot>=0){
+        first=raceBodies[slot+i+1];
+        last=raceBodies[slot+i+2];
+      }
+    #endif
+    vec3 a=first.xyz,b=last.xyz-a;
+    float r=first.w;
     if(r<=0.)continue;
     vec3 w=rel-a;
-    float size=bones[i+1].w;
+    float size=last.w;
     if(size!=0.){
       vec3 d=w-b*clamp(dot(w,b)/max(dot(b,b),.00001),0.,1.);
       float dist2=dot(d,d);
@@ -219,6 +265,23 @@ vec2 shadow(vec3 p,vec3 up){
   float fade=flight?smoothstep(380.,640.,depth):smoothstep(28.,38.,depth);
   // The boot and base block much of the same sky.
   return vec2(direct*(1.-fade),clamp(max(strips,roundShade),0.,1.));
+}
+vec2 shadow(vec3 p,vec3 up){
+  vec2 result=riderShade(p-caster,up,-1);
+  #ifdef RACE_CASTERS
+    vec3 delta=p-caster;
+    if(dot(delta,delta)<55.*55.){
+      for(int i=0;i<RACE_CASTERS;i++){
+        if(i>=raceCount)break;
+        int slot=i*${endpoints+1};
+        vec4 origin=raceBodies[slot];
+        float contactBefore=riderContact;
+        result=max(result,origin.w*riderShade(p-origin.xyz,up,slot));
+        riderContact=mix(contactBefore,riderContact,origin.w);
+      }
+    }
+  #endif
+  return result;
 }
 // Props read only direct light.
 vec2 shadow(vec3 p){

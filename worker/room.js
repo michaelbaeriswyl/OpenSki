@@ -15,10 +15,18 @@ const send = (socket, data) => {
 export class RaceRoom extends DurableObject {
   clients = new Map();
 
+  // Send only fixed categories and small totals. Reporting never blocks play.
+  async count(label) {
+    try {
+      await this.env.COUNTS?.getByName('daily').fetch('https://counts.internal/multiplayer/' + label, { method: 'POST' });
+    } catch { /* A missing or unavailable counter must not interrupt the race. */ }
+  }
+
   fetch(request) {
     const path = new URL(request.url).pathname;
     const host = path.startsWith('/new/');
     if (host && !this.race) {
+      this.countedRound = -1;
       this.name = path.slice(5);
       this.race = new Race(runs, Date.now(), request.headers.get('X-Race-Invite'));
     }
@@ -28,7 +36,7 @@ export class RaceRoom extends DurableObject {
     if (!this.race || this.clients.size >= 12) {
       socket.close(4001, this.race ? 'Race full' : 'Invite expired');
     } else {
-      const peer = { host, seen: Date.now(), budget: 25 };
+      const peer = { host, exclude: request.headers.has('X-No-Counts'), seen: Date.now(), budget: 25 };
       this.clients.set(socket, peer);
       socket.addEventListener('message', e => this.message(socket, peer, e.data));
       socket.addEventListener('close', () => this.drop(socket));
@@ -60,6 +68,8 @@ export class RaceRoom extends DurableObject {
         old.close(4001, 'Seat recovered');
       }
       peer.player = p;
+      p.counted = !peer.exclude && m.count === true;
+      if (!m.resume && p.counted) this.count(peer.host ? 'rooms' : 'joins');
       send(socket, { type: 'seat', id: p.id, resume: p.secret, room: this.name, now });
       this.publish();
       return;
@@ -77,6 +87,7 @@ export class RaceRoom extends DurableObject {
         send(socket, { type: 'reset', pose: reset, generation: peer.reset });
       }
       if (race.phase === 'results' || p.time != null && !peer.finished) {
+        if (p.time != null && p.counted) this.count('finishes');
         peer.finished = true;
         this.publish();
       }
@@ -87,6 +98,16 @@ export class RaceRoom extends DurableObject {
 
   publish() {
     const state = this.race.snapshot();
+    // Running begins with the countdown. Failed loads and reconnects are not starts.
+    if (state.phase === 'running' && state.round !== this.countedRound) {
+      this.countedRound = state.round;
+      const riders = this.race.players.filter(p => p.counted && !p.out).length;
+      if (riders) {
+        this.count(state.sport);
+        this.count('starts/' + riders);
+        if (state.round > 0) this.count('rematches');
+      }
+    }
     for (const [socket, peer] of this.clients) {
       if (!peer.player) continue;
       if (state.phase === 'lobby') { peer.finished = false; peer.reset = null; }

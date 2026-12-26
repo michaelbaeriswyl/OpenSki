@@ -2,6 +2,17 @@ import {refitNormals} from '../rendering/indexed-normals.js';
 import * as T from 'three';
 import {twin,directional} from './ski-profile.js';
 
+// Skis and snowboards share the same colour mask for the local rider
+// and for each instance of the deck in a multiplayer race.
+export function bindDeckAccents(mesh,accents){
+  mesh.userData.deckAccents=accents;
+  mesh.userData.paintDeckAccents=hex=>{
+    const color=new T.Color(hex),paint=mesh.geometry.attributes.color;
+    for(const i of accents)paint.setXYZ(i,color.r,color.g,color.b);
+    paint.needsUpdate=true;
+  };
+}
+
 // Both skier rigs use the same deck and flex. The speed wing uses a separate
 // outline and paint pattern, with the same four vertices per station.
 export function fitSki(foot,mesh,speed,{saffron,cream,slate,rubber}){
@@ -38,15 +49,7 @@ export function fitSki(foot,mesh,speed,{saffron,cream,slate,rubber}){
   ski.computeVertexNormals();
   const runner=mesh(foot,ski,0xffffff);
   runner.material.side=T.DoubleSide;
-  // Recolour only the painted ends on a kit change. Keep the stripe,
-  // deck and base intact without a second material or another draw call.
-  runner.userData.skiAccents=accents;
-  runner.userData.paintSkiEnds=hex=>{
-    color.setHex(hex);
-    const paint=ski.attributes.color;
-    for(const i of accents)paint.setXYZ(i,color.r,color.g,color.b);
-    paint.needsUpdate=true;
-  };
+  bindDeckAccents(runner,accents);
   runner.userData.runningEdge={first:last*4,last:38*4,step:-4,other:3};
 
   let previousBend=0;

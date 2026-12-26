@@ -7,7 +7,7 @@ const rows = 128;
 const shades = [0xd4e1ef, 0xf9fcff, 0x7792b8, 0x91a9ca, 0xf6fbff, 0xd4e1ef];
 const ski = [-.105, -.067, -.038, .035, .068, .105];
 
-export function raceTracks(root, height, contact, board, count) {
+export function raceTracks(root, height, contact, board, count, light) {
   const width = board ? 6 : 12;
   const stride = board ? 30 : 60;
   const geometry = new T.BufferGeometry();
@@ -29,6 +29,12 @@ export function raceTracks(root, height, contact, board, count) {
   material.forceSinglePass = true;
   if (contact) material.onBeforeCompile = contact.clip;
   const mesh = new T.Mesh(geometry, material);
+  if (contact && light) {
+    const pressed = new Uint8Array(color.count);
+    for (let i = 0; i < pressed.length; i++) pressed[i] = i % 6 === 2 || i % 6 === 3 ? 1 : 0;
+    geometry.setAttribute('pressed', new T.BufferAttribute(pressed, 1));
+    light(mesh);
+  }
   mesh.name = 'Race tracks';
   mesh.frustumCulled = false;
   root.add(mesh);

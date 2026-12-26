@@ -6,13 +6,15 @@ import {restWeight} from './idle.js';
 import {landingFlex,braceSpine,hinge,seatHips} from './knees.js';
 import {poseFall} from '../physics/ragdoll.js';
 import * as T from 'three';
+import {bindDeckAccents} from './ski-runner.js';
+import {jackets} from './outfit.js';
 import {makeAthlete} from './rider.js';
 import {clamp} from '../world/terrain.js';
 
 const {sin,cos,abs,sqrt,max,min,atan}=Math;
 const V=(...v)=>new T.Vector3(...v);
-const ink=0x101727,midnight=0x222d42,shell=0x029398,deep=0x035069,
-  ice=0xfff3db,saffron=0xffb51d,rust=0xdc4525,chrome=0x94b8c7;
+const ink=0x101727,midnight=0x222d42,slate=0x304258,
+  ice=0xfff3db,accent=jackets.Ember[0],chrome=0x94b8c7;
 
 // Rounded twin tips, progressive sidecut and upturned rocker. Share the
 // actual base stations with the terrain solver so the tips stay clear.
@@ -20,7 +22,7 @@ const stations=Array.from({length:101},(_,i)=>{
   const z=(i-50)*.0168,d=abs(z)/1.05,u=max(0,(d-.63)/.17);
   return {z,w:(.144+.022*min(1,d/.61)**2)*sqrt(max(0,1-u*u)),y:.092*u*u};
 });
-function deck(){
+function deck(accents){
   const pos=[],colors=[],tri=[];
   // Separate the edges from the graphic so the top sheet shades flat.
   function strip(a,b,color){
@@ -28,13 +30,15 @@ function deck(){
     stations.forEach((p,i)=>{
       const j=n+i*2;
       pos.push(...a(p),...b(p));
-      const c=new T.Color(color(p.z));
+      const tint=color(p.z);
+      if(tint===accent)accents.push(j,j+1);
+      const c=new T.Color(tint);
       colors.push(...c.toArray(),...c.toArray());
       if(i)tri.push(j-2,j,j+1,j+1,j-1,j-2);
     });
   }
   const point=(s,h)=>({z,w,y})=>[s*w,y+h,z];
-  strip(point(1,0),point(-1,0),z=>abs(z)<.45?deep:rust);
+  strip(point(1,0),point(-1,0),z=>abs(z)<.45?slate:accent);
   for(const side of [-1,1]){
     strip(point(side,side<0?0:.018),point(side,side<0?.018:0),()=>ink);
     strip(point(side<0?-1:.96,.018),point(side<0?-.96:1,.018),()=>chrome);
@@ -42,12 +46,12 @@ function deck(){
   for(let i=-12;i<12;i++){
     strip(point(i*.08,.018),point((i+1)*.08,.018),z=>{
       const d=abs(z)+.006*i;
-      if(d>.72)return saffron;
-      if(d>.684)return rust;
+      if(d>.72)return accent;
+      if(d>.684)return midnight;
       if(d>.63)return ice;
-      if(d>.57)return shell;
-      if(d>.50-.04*sin(i*.7))return deep;
-      if(d<.1&&abs(i)<3)return saffron;
+      if(d>.57)return accent;
+      if(d>.50-.04*sin(i*.7))return slate;
+      if(d<.1&&abs(i)<3)return accent;
       return ink;
     });
   }
@@ -191,7 +195,9 @@ function softBoot(side){
 export function makeBoard(mount,bind,sunGLSL,land,compact=false){
   const {root,body,head,limbs,mesh,group,align}=makeAthlete(mount,bind,sunGLSL,false,!compact,compact);
   root.name='board';
-  const base=mesh(root,deck(),0xffffff);base.name='deck';
+  const accents=[];
+  const base=mesh(root,deck(accents),0xffffff);base.name='deck';
+  bindDeckAccents(base,accents);
   base.material=new T.MeshStandardMaterial({vertexColors:true,roughness:.32,metalness:.045});
   base.material.defines.SKI_HARDWARE=1;
   const boots=bootFinish();

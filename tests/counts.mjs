@@ -132,6 +132,47 @@ test('all events increment one UTC row without forwarding user data', async t =>
   }
 });
 
+test('only internal race messages can add bounded multiplayer totals', async t => {
+  const { env, post, forwarded, report } = fixture(t);
+  for (const body of ['rooms', 'joins', 'starts', 'finishes', 'rematches', 'multiplayer/ski',
+    'multiplayer/board', '/multiplayer/rooms', 'multiplayer:starts', 'multiplayer/starts/8'])
+    assert.equal((await post(body)).status, 400);
+  assert.equal(forwarded.length, 0);
+  const daily = env.COUNTS.getByName('daily');
+  const path = 'https://counts.internal/multiplayer/';
+  for (const label of ['', 'flight', 'ski/2', 'joins/1', 'starts/0', 'starts/9', 'starts/02',
+    'starts/-1', 'starts/1.5', 'starts/', 'starts/2/extra', 'rooms?name=private', 'rooms:again'])
+    assert.equal((await daily.fetch(path + label, { method: 'POST' })).status, 400);
+  assert.equal((await daily.fetch(path + 'joins')).status, 400);
+  assert.equal((await daily.fetch(path + 'joins', { method: 'POST', body: 'private' })).status, 400);
+  assert.deepEqual(await report(), { days: [] });
+});
+
+test('multiplayer breaks down by day without changing solo totals and expires after 30 days', async t => {
+  const { env, post, report, expire, storage } = fixture(t);
+  const daily = env.COUNTS.getByName('daily');
+  const add = label => daily.fetch('https://counts.internal/multiplayer/' + label, { method: 'POST' });
+  for (const label of ['rooms', 'joins', 'ski', 'board', 'starts/8', 'starts/1', 'starts',
+    'finishes', 'finishes', 'rematches']) assert.equal((await add(label)).status, 204);
+  const day = '2026-12-31';
+  assert.deepEqual(await report(), {
+    days: [{ day, ...zero }],
+    breakdowns: Object.entries({ board:1, finishes:2, joins:1, rematches:1, rooms:1, ski:1, starts:10 })
+      .map(([label, n]) => ({ day, kind: 'multiplayer', label, n }))
+  });
+  assert.equal(storage.getAlarm(), Date.parse('2027-01-30'));
+  Date.now.mock.mockImplementation(() => Date.parse('2027-01-01'));
+  await post('ski');
+  await add('ski');
+  Date.now.mock.mockImplementation(() => Date.parse('2027-01-30'));
+  await expire();
+  assert.deepEqual(await report(), {
+    days: [{ day: '2027-01-01', ...zero, ski: 1 }],
+    breakdowns: [{ day: '2027-01-01', kind: 'multiplayer', label: 'ski', n: 1 }]
+  });
+  assert.equal(storage.sql.exec('SELECT * FROM breakdown').length, 1);
+});
+
 test('one tab counts a new session after 30 minutes and sends only known source labels', async t => {
   const { count } = await import('../src/app/count.js');
   const tab = new Map(), bodies = [];

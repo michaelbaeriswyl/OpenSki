@@ -41,7 +41,7 @@ function classify(event) {
 }
 
 export function setupCounts(box) {
-  if (!production.includes(location.origin)) return;
+  if (location.protocol !== 'https:') return;
   box.parentElement.hidden = false;
   function unavailable() {
     skipPage = true;
@@ -70,11 +70,17 @@ export function setupCounts(box) {
   });
 }
 
+export function allowsCounts() {
+  try {
+    return navigator.onLine && !navigator.globalPrivacyControl &&
+      !['1', 'yes'].includes(navigator.doNotTrack) && !skipPage && localStorage.getItem(exclude) !== '1';
+  } catch { return false; }
+}
+
 export async function count(event) {
   try {
     if (!production.includes(location.origin)) return;
-    if (!navigator.onLine || navigator.globalPrivacyControl || ['1', 'yes'].includes(navigator.doNotTrack)) return;
-    if (skipPage || localStorage.getItem(exclude) === '1') return;
+    if (!allowsCounts()) return;
     if (!['home','play','copy','ski','board','flight','speed'].includes(event)) return;
     await fetch('/_counts', {
       method:'POST', body:classify(event), mode:'same-origin', redirect:'error',

@@ -25,7 +25,7 @@ import {forestLight,forestDelay} from './tree-shade.js';
 import {glassRider} from './glass.js';
 import {paintJacket} from '../athletes/outfit.js';
 import {optics} from './flare.js';
-import {sun,horizon,shadowRig,bodyShadowGLSL} from './sun.js';
+import {sun,horizon,shadowRig,raceShadows,bodyShadowGLSL} from './sun.js';
 import * as T from 'three';
 import {makeSpeed} from '../athletes/speed.js';
 import {makeBoard} from '../athletes/board.js';
@@ -134,17 +134,19 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
     sky.glassRider.select();
     scene.add(mount);
   }
+  function createActor(sport,remote=false){
+    const mount=new T.Group();
+    const model={ski:makeRider,board:makeBoard,flight:makeWing,speed:makeSpeed}[sport];
+    const binding=shadowRig();
+    const animate=model(mount,binding.bind,'sun',land);
+    technicalGear(mount);
+    const fit=outerwear(mount,sport==='board',opt);
+    const coverage=remote?{value:1}:null;
+    shadeActor(mount,remote?binding:rig,coverage);
+    return {mount,animate,fit,binding,coverage,parts:binding.parts,bases:runningBases(mount)};
+  }
   function prepare(sport){
-    if(!actors.has(sport)){
-      const mount=new T.Group();
-      const model={ski:makeRider,board:makeBoard,flight:makeWing,speed:makeSpeed}[sport];
-      const binding=shadowRig();
-      const pose=model(mount,binding.bind,'sun',land);
-      technicalGear(mount);
-      const fit=outerwear(mount,sport==='board',opt);
-      actors.set(sport,{mount,animate:pose,fit,parts:binding.parts,bases:runningBases(mount)});
-      shadeActor(mount);
-    }
+    if(!actors.has(sport))actors.set(sport,createActor(sport));
     return actors.get(sport);
   }
   // Both flight sports use the same canopy and pilot shaders. Start
@@ -165,7 +167,7 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
     }
     setTimeout(schedule,80);
   }
-  function shadeActor(mount){
+  function shadeActor(mount,shadows,coverage){
     const mats=new Set(),body=new Set();
     const wing=mount.getObjectByName('canopy')??mount.getObjectByName('speedwing');
     mount.traverse(m=>{
@@ -174,12 +176,13 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
       if(m.isMesh&&(m.receiveShadow||wing&&m!==wing))body.add(m.material);
     });
     for(const material of mats){
+      if(coverage)material.alphaToCoverage=true;
       const previous=material.onBeforeCompile;
       material.onBeforeCompile=function(shader,renderer){
         previous.call(this,shader,renderer);
         shader.uniforms.edRiderShade=values.edRiderShade;
         shader.uniforms.edGroundSnow={value:snowSamples.texture};
-        shader.uniforms.edGroundUV=snowSamples.groundSample;
+        shader.uniforms.edGroundUV=coverage?{value:new T.Vector2()}:snowSamples.groundSample;
         Object.assign(shader.uniforms,structures.uniforms,sunlight.uniforms,{skyShelter,bankLight});
         if(wing){
           shader.uniforms.edCanopyShade=values.edCanopyShade;shader.uniforms.wingFrame={value:wing.matrixWorld};
@@ -187,7 +190,7 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
           shader.fragmentShader='#define WING_SHADOWS\n'+wingShadowGLSL+shader.fragmentShader;
         }
         if(body.has(material)){
-          const {caster,bones}=rig.uniforms;
+          const {caster,bones}=shadows.uniforms;
           Object.assign(shader.uniforms,{caster,bones});
           shader.fragmentShader='#define RIDER_BODY\n'+bodyShadowGLSL+shader.fragmentShader;
         }
@@ -314,10 +317,49 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
           #endif
           reflectedLight.directDiffuse*=directSun;
           reflectedLight.directSpecular*=directSun;`);
+        if(coverage){
+          shader.uniforms.raceCoverage=coverage;
+          shader.fragmentShader='uniform float raceCoverage;\n'+shader.fragmentShader.replace(
+            '#include <opaque_fragment>','#include <opaque_fragment>\n gl_FragColor.a *= raceCoverage;');
+        }
       };
-      material.customProgramCacheKey=()=>previous.toString()+(material.userData.finish??"")+(body.has(material)?"body":"")+(wing?"wing":"");
+      material.customProgramCacheKey=()=>(coverage?'race':'')+previous.toString()+(material.userData.finish??"")+(body.has(material)?"body":"")+(wing?"wing":"");
     }
   }
+  // Opponents need their own joint history and shadow bones. Sharing the
+  // local rig would make the last rider overwrite the player's lighting.
+  function raceActor(root,sport,id){
+    const actor=createActor(sport,true);
+    const {mount,animate,fit,binding,coverage,bases}=actor;
+    const stanceFor=makeStance(land);
+    paintJacket(mount,id);
+    mount.scale.setScalar(opt.riderSize);
+    root.add(mount);
+    return {
+      mount, deck:bases[0],
+      pose(state,dt,opacity){
+        coverage.value=opacity;
+        const s=equipmentPose(land,state),pose=jumpPose(s);
+        const packed=land.packed(s.x,s.z);
+        const settle=immersion(s,packed,opt.sink,opt);
+        const depth=settle&&holdsSnow(land,s.x,s.z)?settle:0;
+        mount.position.set(s.x,s.y+pose.air-depth,s.z);
+        mount.rotation.y=-s.heading;
+        let halfTrack;
+        if(sport==='ski'){
+          const stance=stanceFor(pose,dt,s.v<2.8,packed,s);
+          halfTrack=stance.halfTrack*opt.riderSize;
+          animate(origin,0,stance.pitch,stance.roll,{...pose,stance});
+        }else animate(pose,dt,s,packed);
+        fit?.(s,dt);
+        binding.update(mount);
+        opponents.add(binding,opacity);
+        return halfTrack;
+      }
+    };
+  }
+  const opponents=RACE_ROUTES&&raceShadows(tiles.surface,renderer.capabilities.maxFragmentUniforms);
+  const raceStyle={createActor:raceActor,light:line=>lightTracks([line],values.edTrackLight,sky)};
   const origin=new T.Vector3(),stanceFor=makeStance(land);
   let width,height,density,screenScale;
   function resize(cap,preview){
@@ -431,8 +473,9 @@ export function view(land,canvas,alpine=false,opt=settings,initialHour=defaultHo
     spray({...s,preview:!!preview,visualScale,edgeSpray:opt.edgeSpray,skiWidth:opt.skiWidth,skiSink:depth&&packed<.5&&actor.bases.length===2?depth:0,packed,powder,halfTrack,poleTips,bases:actor.bases,v:s.fall?s.fall.speed*s.landing:s.v,d:-z,yaw:-heading,brake:s.brake+.85*s.skid});
     if(RACE_ROUTES&&racers?.race!==state.race){
       racers?.dispose();
-      racers=state.race?raceView(scene,land,state.race,contact):null;
+      racers=state.race?raceView(scene,land,state.race,contact,raceStyle):null;
     }
+    if(RACE_ROUTES)opponents.begin(!!racers);
     racers?.update(state,dt);
     renderer.render(scene,camera);
     grade();
