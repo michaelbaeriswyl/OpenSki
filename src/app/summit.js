@@ -167,10 +167,12 @@ export function summitPreview(land,fx,render){
     try{
       render(s,{width,height,frameHeight,left,seconds,canPrepare});
       if(!canvas.classList.contains('live')){
+        id('summitLoading')?.remove();
         canvas.classList.add('live');
         orbitAfter=performance.now()+(reduced.matches?0:360);
       }
     }catch(e){
+      id('summitLoading')?.remove();
       failed=true;canvas.classList.remove('live');console.error(e);
     }
   }
