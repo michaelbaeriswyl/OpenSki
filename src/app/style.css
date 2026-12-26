@@ -317,6 +317,14 @@ header.soloOnly{display:flex;align-items:center;gap:11px;margin-bottom:10px}
  #details #hint{margin:0 2px 8px}
  #metrics{font-size:10px;letter-spacing:1px;padding-top:5px}
 }
+/* Wide screens have room for the ring at the viewport centre.
+   Keep the menu centred at 48% without a transformed containing block. */
+@media(min-width:1140px) and (min-height:541px){
+ body[data-mode=map]:not(.mapping) #setup{top:0;bottom:4%;transform:none;align-items:center}
+ body[data-mode=map]:not(.mapping) #summitLoading{
+  position:fixed;inset:50% auto auto 50%;transform:translate(-50%,-19px);width:max-content
+ }
+}
 @media(max-width:890px),(max-height:540px){
  #map .label.minor{display:none}
  #map .leaflet-control-zoom{margin:9px!important}
