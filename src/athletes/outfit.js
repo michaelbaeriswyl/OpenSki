@@ -1,18 +1,20 @@
-// The first pair preserves the original ski palette. The second shade
-// darkens the matching hem, hood lining and sleeve patches.
+// Seat names stay stable across clients. Each shell has a darker seam colour.
 export const jackets={
-  Ember:[0xf45812,0x88260d],
-  Lagoon:[0x00b4a6,0x00505b],
-  Cobalt:[0x296bfa,0x172a89],
-  Berry:[0xe23278,0x79133e],
-  Alpine:[0xf4c229,0x995614],
-  Pine:[0x28824c,0x103e30]
+  Ember:[0xe65c2d,0x893520],
+  Lagoon:[0x127f86,0x154652],
+  Cobalt:[0x406fae,0x233c64],
+  Berry:[0xb93248,0x691d32],
+  Alpine:[0xe8a831,0x89521e],
+  Pine:[0x407555,0x1b4239],
+  Violet:[0x8865a3,0x483156],
+  Graphite:[0x414e62,0x1b2535]
 };
 
 export function paintJacket(mount,name='Ember'){
-  const [outer,trim]=jackets[name];
-  mount.traverse(({material})=>{
+  const [outer,trim]=jackets[name]??jackets.Ember;
+  mount.traverse(({material,userData})=>{
     if(material?.name==='jacket')material.color.setHex(outer);
     if(material?.name==='trim')material.color.setHex(trim);
+    userData?.paintDeckAccents?.(outer);
   });
 }

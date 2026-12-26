@@ -84,7 +84,7 @@ export function createMountain(args){
       input.args.push('--start-hour',String(h+m/60));
     }
     for(const name of ['src','licenses','LICENSE','NOTICES.md','package.json','tools']){
-      cpSync(name,join(root,name),{recursive:true,filter:path=>!path.endsWith('assets')&&!path.endsWith('__pycache__')});
+      cpSync(name,join(root,name),{recursive:true,filter:path=>path!=='src/app/assets'&&!path.endsWith('__pycache__')});
     }
     const run=(cmd,...params)=>execFileSync(cmd,params,{cwd:root,stdio:'inherit'});
     run('python3','tools/generator/generate.py',...input.args,'--output','mountains/'+input.id);

@@ -33,18 +33,20 @@ const tile=v=>floor(v/64);
 // A point query only needs footprints touching its own 64 m cell.
 export function hutIndex(huts){
   const cells=new Map(),empty=[];
+  // Index x and z separately so repeated point queries need no string keys.
   for(const h of huts){
     h.radius=Math.hypot(h.w/2+.5,h.d/2+.5);
     // Index all touched cells in survey order to preserve ties.
     for(let i=tile(h.x-h.radius);i<=tile(h.x+h.radius);i++){
+      if(!cells.has(i))cells.set(i,new Map());
+      const column=cells.get(i);
       for(let j=tile(h.z-h.radius);j<=tile(h.z+h.radius);j++){
-        const key=i+','+j;
-        if(!cells.has(key))cells.set(key,[]);
-        cells.get(key).push(h);
+        if(!column.has(j))column.set(j,[]);
+        column.get(j).push(h);
       }
     }
   }
-  return (x,z)=>cells.get(tile(x)+','+tile(z))??empty;
+  return (x,z)=>cells.get(tile(x))?.get(tile(z))??empty;
 }
 
 export function collider(huts,poles,trees,lake,height,hutsAt=hutIndex(huts)){

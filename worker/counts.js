@@ -82,9 +82,13 @@ const retention = 30 * 86400000;
 const day = ms => new Date(ms).toISOString().slice(0, 10);
 
 export class DailyCounts {
-  constructor(state) {
+  constructor(state, env) {
+    this.limit = Number(env?.RACE_DAILY_BUDGET);
+    if (!Number.isSafeInteger(this.limit) || this.limit < 1) this.limit = 0;
     this.storage = state.storage;
     this.sql = state.storage.sql;
+    // One operational total, independent of optional player statistics.
+    if (this.limit) this.sql.exec('CREATE TABLE IF NOT EXISTS capacity (id INTEGER PRIMARY KEY, day TEXT, used INTEGER, rooms INTEGER)');
     const columns = events.map(name => name + ' INTEGER NOT NULL DEFAULT 0');
     this.sql.exec(`CREATE TABLE IF NOT EXISTS breakdown (
       day TEXT, kind TEXT, label TEXT, n INTEGER NOT NULL,
@@ -100,17 +104,49 @@ export class DailyCounts {
       this.initialized = true;
     }
     const now = Date.now();
-    if (request.method === 'GET') {
+    const url = new URL(request.url);
+    if (url.search || url.hash || request.body) return empty(400);
+    // Internal only. No await between reading the counter and reserving space.
+    // Expired capacity is replaced on the next write, even after a restart.
+    const today = day(now);
+    const usage = () => [...this.sql.exec('SELECT used,rooms FROM capacity WHERE id=1 AND day=?', today)][0]
+      ?? { used: 0, rooms: 0 };
+    // Leave room for a full eight-rider race even when many hosts arrive at once.
+    const margin = 2700;
+    const charge = /^\/capacity\/(open|[1-9]\d{0,7})(?:\/(\d{4}-\d{2}-\d{2}))?$/.exec(url.pathname);
+    if (charge && request.method === 'POST') {
+      if (!this.limit) return empty(503);
+      let { used, rooms } = usage();
+      if (charge[1] === 'open') {
+        if (used + 50 + (rooms + 1) * margin > this.limit) return empty(429);
+        used += 50;
+        rooms++;
+      } else {
+        used += Number(charge[1]);
+        // A room crossing midnight must never release another day's reservation.
+        if (charge[2] === today && rooms) rooms--;
+      }
+      this.sql.exec('INSERT OR REPLACE INTO capacity (id,day,used,rooms) VALUES (1,?,?,?)', today, used, rooms);
+      return new Response(null, { status: 204, headers: { 'X-Budget-Day': today } });
+    }
+    if (request.method === 'GET' && url.pathname === '/') {
+      const budget = this.limit ? { day: today, ...usage(), margin, limit: this.limit } : undefined;
       const days = this.sql.exec('SELECT * FROM daily WHERE day > ? ORDER BY day', day(now - retention));
       const breakdowns = [...this.sql.exec('SELECT * FROM breakdown WHERE day > ? ORDER BY day, kind, label', day(now - retention))];
-      return Response.json({ days: [...days], ...(breakdowns.length ? {breakdowns} : {}) }, { headers });
+      return Response.json({ days: [...days], budget, ...(breakdowns.length ? {breakdowns} : {}) }, { headers });
     }
 
-    const parts = new URL(request.url).pathname.slice(1).split(':');
+    if (request.method !== 'POST') return empty(400);
+    // Only race rooms send these paths. The public event list stays separate.
+    const race = /^\/multiplayer\/(rooms|joins|ski|board|starts|finishes|rematches)(?:\/([1-8]))?$/.exec(url.pathname);
+    const parts = url.pathname.slice(1).split(':');
     const [name, source, country, platform] = parts;
-    if (request.method !== 'POST' || !events.includes(name)) return empty(400);
     const totals = [];
-    if (parts.length > 1) {
+    if (race) {
+      if (race[2] && race[1] !== 'starts') return empty(400);
+      totals.push(['multiplayer', race[1], Number(race[2] ?? 1)]);
+    } else if (!events.includes(name)) return empty(400);
+    else if (parts.length > 1) {
       if (!sports.includes(name) || !sources.includes(source)) return empty(400);
       if (source === 'again') {
         if (parts.length !== 2) return empty(400);
@@ -122,11 +158,13 @@ export class DailyCounts {
       }
     }
     // Separate counters, never one row per session. Keep all writes synchronous.
-    this.sql.exec(`INSERT INTO daily (day, ${name}) VALUES (?, 1)
+    // The daily row drives expiry even on days with only multiplayer traffic.
+    if (race) this.sql.exec('INSERT INTO daily (day) VALUES (?) ON CONFLICT(day) DO NOTHING', day(now));
+    else this.sql.exec(`INSERT INTO daily (day, ${name}) VALUES (?, 1)
       ON CONFLICT(day) DO UPDATE SET ${name} = ${name} + 1`, day(now));
-    for (const [kind, label] of totals) {
-      this.sql.exec(`INSERT INTO breakdown (day,kind,label,n) VALUES (?,?,?,1)
-        ON CONFLICT(day,kind,label) DO UPDATE SET n = n + 1`, day(now), kind, label);
+    for (const [kind, label, n = 1] of totals) {
+      this.sql.exec(`INSERT INTO breakdown (day,kind,label,n) VALUES (?,?,?,?)
+        ON CONFLICT(day,kind,label) DO UPDATE SET n = n + excluded.n`, day(now), kind, label, n);
     }
     const alarm = await this.storage.getAlarm();
     if (alarm === null || alarm > Date.parse(day(now)) + retention) await this.scheduleExpiry();
@@ -140,6 +178,7 @@ export class DailyCounts {
 
   async alarm() {
     const cutoff = day(Date.now() - retention);
+    if (this.limit) this.sql.exec('DELETE FROM capacity WHERE day <= ?', cutoff);
     this.sql.exec('DELETE FROM breakdown WHERE day <= ?', cutoff);
     this.sql.exec('DELETE FROM daily WHERE day <= ?', cutoff);
     await this.scheduleExpiry();

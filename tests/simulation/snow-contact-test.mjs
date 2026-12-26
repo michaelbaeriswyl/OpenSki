@@ -25,8 +25,11 @@ function trace(sport,land,mode,step,bare){
     if(mode==='center'&&!holdsSnow(land,x,z))s.air=1;
     draw(s);
     if(mesh.visible){
-      const p=mesh.geometry.attributes.position;
-      for(let k=0;k<p.count;k++)if(p.getY(k)!==1000&&bare(p.getZ(k)))dents++;
+      const {position,normal}=mesh.geometry.attributes;
+      const center=mat.uniforms.snowCenter.value;
+      for(let k=0;k<position.count;k++){
+        if(position.getY(k)!==1000&&bare(center.y+normal.getZ(k)))dents++;
+      }
     }
     if(d>=23&&d<=26)for(let k=0;k<plume.count;k++)if(plume.getY(k)>0)spray++;
   }
@@ -124,7 +127,45 @@ function checkPoleSpray(){
   assert.equal(frame(0,{plant:1}),0,'pole hit cliff beside snowy skis');
 }
 
+// Cross the same patch in both directions. The local grid is reused,
+// but a cell can change from powder to bare ground when its origin moves.
+function checkPatchReuse(){
+  const scene=new Scene(),mat=new ShaderMaterial({uniforms:{snowCenter:{value:new Vector2()}}});
+  let queries=0;
+  const terrain={
+    lake:()=>false,packed:()=>{queries++;return 0},
+    streets:{sample:x=>x>101?0:-1},slope:()=>({gx:0,gz:0})
+  };
+  const draw=deformation(scene,mat,()=>1000,terrain);
+  const mesh=scene.getObjectByName('compressed snow');
+  function stamp(x){
+    const path=[0,1].map(i=>({x,z:99+i*.2,depth:[.03,.03],distance:1-i*.2,pack:0}));
+    draw(path,{x,d:-99,sport:'ski',powder:.05,yaw:0});
+    return mesh.visible;
+  }
+  assert.ok(stamp(99));
+  const {position:samples,normal:lattice}=mesh.geometry.attributes;
+  const center=mat.uniforms.snowCenter.value;
+  const midpoint=(samples.count-1)/2;
+  assert.equal(center.x+lattice.getX(midpoint),99);
+  assert.equal(center.y+lattice.getZ(midpoint),99);
+  assert.equal(lattice.getY(midpoint),-2);
+  assert.ok(samples.getY(midpoint)>1000,'powder above the running base');
+  const first=queries;
+  assert.ok(first>0);
+  // After the first upload, only the moving part of the grid is dirty.
+  samples.clearUpdateRanges();
+  assert.ok(stamp(99));
+  assert.equal(lattice.version,0);
+  assert.ok(samples.updateRanges[0].count<samples.array.length);
+  assert.equal(queries,first,'resampled unchanged snow');
+  assert.ok(!stamp(103),'left snow on the road after moving the patch');
+  assert.ok(stamp(99),'lost the groove when returning to powder');
+  assert.equal(samples.updateRanges[0].count,samples.array.length,'stale vertices after patch reset');
+}
+
 export function checkSnowContact(land){
+  checkPatchReuse();
   checkPoleSpray();
   assert.ok(!holdsSnow(land,1960,2780),'solid lake');
   assert.ok(holdsSnow(land,3958,3362),'groomed run');

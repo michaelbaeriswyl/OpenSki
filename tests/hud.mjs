@@ -1,5 +1,19 @@
 import assert from 'node:assert/strict';
 
+export async function checkHudLayout(page){
+  const {width}=page.viewportSize();
+  const tools=await page.locator('#tools').boundingBox();
+  const map=await page.locator('#miniButton').boundingBox();
+  assert.ok(tools&&tools.x>=0&&tools.x<44&&tools.y>=0&&tools.y<44,'icons at top left');
+  assert.ok(map&&map.y===tools.y&&map.x+map.width<=width&&map.x+map.width>width-44,'minimap at top right');
+  assert.ok(tools.x+tools.width<map.x,'icons overlap minimap');
+  assert.equal(await page.locator('#hud #speed').count(),0);
+  assert.doesNotMatch(await page.innerText('#hud'),/km\/h/i);
+  const readings=page.locator('#hud #readings');
+  assert.equal(await readings.locator('#measure,#down').count(),2);
+  assert.equal(await readings.evaluate(el=>getComputedStyle(el).clipPath),'inset(50%)','live readings are for screen readers only');
+}
+
 // Chromium omits click for a second thumb while a movement button is held.
 export async function testHudTaps(page,send,left){
   await page.evaluate(()=>{

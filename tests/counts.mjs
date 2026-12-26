@@ -13,7 +13,7 @@ const zero = { home: 0, play: 0, copy: 0, ski: 0, board: 0, flight: 0, speed: 0 
 
 // Use real SQLite and adapt the Workers APIs that Node 24 lacks.
 crypto.subtle.timingSafeEqual ??= timingSafeEqual;
-function fixture(t) {
+function fixture(t, settings) {
   t.mock.method(Date, 'now', () => Date.parse('2026-12-31T23:59:59Z'));
   const db = new DatabaseSync(':memory:');
   t.after(() => db.close());
@@ -23,7 +23,7 @@ function fixture(t) {
     getAlarm: () => alarm,
     setAlarm: time => { alarm = time }
   };
-  const object = new DailyCounts({ storage });
+  const object = new DailyCounts({ storage }, settings);
   const forwarded = [];
   const env = {
     ASSETS: { fetch: request => new Response(request.url) },
@@ -130,6 +130,47 @@ test('all events increment one UTC row without forwarding user data', async t =>
     assert.equal(request.body, null);
     assert.ok(['/', ...Object.keys(zero).map(key => '/' + key)].includes(new URL(request.url).pathname));
   }
+});
+
+test('only internal race messages can add bounded multiplayer totals', async t => {
+  const { env, post, forwarded, report } = fixture(t);
+  for (const body of ['rooms', 'joins', 'starts', 'finishes', 'rematches', 'multiplayer/ski',
+    'multiplayer/board', '/multiplayer/rooms', 'multiplayer:starts', 'multiplayer/starts/8'])
+    assert.equal((await post(body)).status, 400);
+  assert.equal(forwarded.length, 0);
+  const daily = env.COUNTS.getByName('daily');
+  const path = 'https://counts.internal/multiplayer/';
+  for (const label of ['', 'flight', 'ski/2', 'joins/1', 'starts/0', 'starts/9', 'starts/02',
+    'starts/-1', 'starts/1.5', 'starts/', 'starts/2/extra', 'rooms?name=private', 'rooms:again'])
+    assert.equal((await daily.fetch(path + label, { method: 'POST' })).status, 400);
+  assert.equal((await daily.fetch(path + 'joins')).status, 400);
+  assert.equal((await daily.fetch(path + 'joins', { method: 'POST', body: 'private' })).status, 400);
+  assert.deepEqual(await report(), { days: [] });
+});
+
+test('multiplayer breaks down by day without changing solo totals and expires after 30 days', async t => {
+  const { env, post, report, expire, storage } = fixture(t);
+  const daily = env.COUNTS.getByName('daily');
+  const add = label => daily.fetch('https://counts.internal/multiplayer/' + label, { method: 'POST' });
+  for (const label of ['rooms', 'joins', 'ski', 'board', 'starts/8', 'starts/1', 'starts',
+    'finishes', 'finishes', 'rematches']) assert.equal((await add(label)).status, 204);
+  const day = '2026-12-31';
+  assert.deepEqual(await report(), {
+    days: [{ day, ...zero }],
+    breakdowns: Object.entries({ board:1, finishes:2, joins:1, rematches:1, rooms:1, ski:1, starts:10 })
+      .map(([label, n]) => ({ day, kind: 'multiplayer', label, n }))
+  });
+  assert.equal(storage.getAlarm(), Date.parse('2027-01-30'));
+  Date.now.mock.mockImplementation(() => Date.parse('2027-01-01'));
+  await post('ski');
+  await add('ski');
+  Date.now.mock.mockImplementation(() => Date.parse('2027-01-30'));
+  await expire();
+  assert.deepEqual(await report(), {
+    days: [{ day: '2027-01-01', ...zero, ski: 1 }],
+    breakdowns: [{ day: '2027-01-01', kind: 'multiplayer', label: 'ski', n: 1 }]
+  });
+  assert.equal(storage.sql.exec('SELECT * FROM breakdown').length, 1);
 });
 
 test('one tab counts a new session after 30 minutes and sends only known source labels', async t => {
@@ -240,4 +281,22 @@ test('private report totals only the approved fields and refuses redirects', asy
   const rows = await loadReport(token);
   assert.equal(rows.length, 3);
   assert.deepEqual(rows.at(-1), {UTC:'Total', Home:0, Game:0, Copies:0, Ski:2, Snowboard:0, Paraglide:1, 'Speed Flyer':0});
+});
+
+test('concurrent hosts reserve capacity and only their own UTC day can release it', async t => {
+  const { report, env, post } = fixture(t, { RACE_DAILY_BUDGET: '3000' });
+  const write = async path => (await env.COUNTS.getByName('daily').fetch(
+    'https://counts.internal/capacity/' + path, { method: 'POST' })).status;
+  assert.deepEqual(await Promise.all([write('open'), write('open')]), [204, 429]);
+  assert.equal((await report()).budget.rooms, 1);
+  assert.equal(await write('100/2026-12-31'), 204);
+  assert.equal(await write('open'), 204);
+  assert.equal(await write('100/2026-12-31'), 204);
+  assert.equal(await write('open'), 429);
+  assert.equal((await post('capacity/open')).status, 400);
+  assert.equal((await post('ski')).status, 204);
+  Date.now.mock.mockImplementation(() => Date.parse('2027-01-01T00:00:01Z'));
+  assert.equal(await write('open'), 204);
+  assert.equal(await write('3/2026-12-31'), 204);
+  assert.equal((await report()).budget.rooms, 1);
 });

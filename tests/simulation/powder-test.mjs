@@ -52,7 +52,11 @@ export function checkPowder(land){
     for(const pack of [.5,.75,1])assert.equal(depth(pack),0);
     assert.ok(Math.abs(edge.optical/base.optical-1)<1e-5);
     assert.ok(depth(0,{v:3})===drop/2&&depth(0,{v:0})===0);
-    assert.ok(depth(0,{landing:1})<=.034);
+    // Drift depth varies with position, up to 25% over the compacted base.
+    const landing=depth(0,{landing:1});
+    assert.ok(landing>=.034&&landing<=.034*1.25);
+    assert.equal(landing,depth(0,{landing:1}),'same patch should give the same depth');
+    assert.notEqual(landing,depth(0,{landing:1,x:33,z:10}));
     for(const state of [{air:.01},{fall:{}},{sport:'flight'}])assert.equal(depth(0,state),0);
     for(const patch of [{lake:()=>true},{streets:{sample:()=>1}},{slope:()=>({gx:2,gz:0})}])
       assert.equal(powderDepth({...snow,...patch},frame,0),0);
@@ -66,7 +70,14 @@ export function checkPowder(land){
     assert.ok(firm.width<soft.width*.6&&firm.alpha<soft.alpha*.5);
     assert.ok(firm.red>soft.red+.09&&soft.blue-soft.red>firm.blue-firm.red);
     assert.ok(soft.rim>.035&&firm.rim<.005);
-    for(const key of ['alpha','width','red','blue','rim'])
+    // The lip and floor also depend on local powder depth. They should
+    // meet continuously at the groomed edge, even in deep patches.
+    const adjacent=turn(sport,.5-1e-5);
+    for(const key of ['alpha','rim']){
+      assert.ok(firm[key]<edge[key]&&edge[key]<soft[key]);
+      assert.ok(Math.abs(adjacent[key]-edge[key])<1e-5,key+' jumps at piste edge');
+    }
+    for(const key of ['width','red','blue'])
       assert.ok(Math.abs(edge[key]-(soft[key]+firm[key])*.5)<1e-5,key+' jumps at piste edge');
     console.log(sport,'trail width, lip and opacity',...[firm,soft].map(t=>[t.width,t.rim,t.alpha].map(n=>+n.toFixed(3))));
     assert.ok(firm.optical>base.optical*.35&&firm.optical<base.optical*.60);

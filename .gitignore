@@ -15,6 +15,7 @@ __pycache__/
 /pages-dist/
 /web-dist/
 /.wrangler/
+/wrangler.multiplayer.jsonc
 
 # Local secrets and developer output
 .env

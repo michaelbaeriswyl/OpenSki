@@ -26,6 +26,8 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
       - run: npm ci
+      - name: Check multiplayer connections, rider motion and all four courses
+        run: npm run test:race
       - name: Build and verify terrain, motion, packaging and notices
         run: npm run check
       - name: Test the default start and replay named runs on Schwarzsee
@@ -43,7 +45,9 @@ jobs:
         run: node tests/controller.mjs --input-only
       - name: Exercise the hosted game with the release security policy
         run: npm run test:pages
-      - name: Check homepage, video, OpenSki skill prompt and all four sports
-        run: npm run test:launch
+      - name: Check the multiplayer package, homepage, video and all four sports
+        run: |
+          npm run build:multiplayer
+          node tests/launch.mjs --multiplayer
       - name: Play an isolated mountain without Schwarzsee files
         run: node tests/mountain.mjs --motion-only && node tests/creator-launch.mjs

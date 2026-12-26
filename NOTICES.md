@@ -18,6 +18,7 @@ Find both texts in `licenses/`, beside the hosted game and inside the standalone
 | Ground and estimated shoreline | swissALTI3D |
 | Western bay correction | swissTLM3D Gewässernetz |
 | Distant ridges | DHM25 |
+| Distant forest boundaries | swissTLMRegio 2026, land cover (Wald) |
 | Estimated tree cover | swissSURFACE3D Raster |
 | Building outlines and roofs | swissBUILDINGS3D |
 | Lift lines | Winter railway dataset |
@@ -25,6 +26,10 @@ Find both texts in `licenses/`, beside the hosted game and inside the standalone
 **Roads, pistes and reference shoreline [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright).** We distribute `pistes.json` and `roads.json` under [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/).
 
 Find both downloads in **About OpenSki**, at the website root and under `mountains/schwarzsee/` in the repo. Keep attribution and access to the matching databases when sharing the game or its images. OpenSki uses no OpenStreetMap tile service.
+
+## Spruce and clothing
+
+The spruce meshes, needle mask and garment profiles in `src/rendering/assets/` are game assets under the [OpenSki license](LICENSE). They were made from original generated artwork and adapted for real-time rendering. The game includes the processed geometry and surface data only. It runs without a model or an external service.
 
 ## Images, video and audio
 

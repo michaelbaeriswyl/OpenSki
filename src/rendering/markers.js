@@ -1,4 +1,4 @@
-import {receiveSun} from './prop-shade.js';
+import {coatedMetal} from './prop-shade.js';
 import {capCenter,capHeight} from '../world/guides.js';
 import {castStructure} from './structure-shadows.js';
 import * as T from 'three';
@@ -15,12 +15,19 @@ export function markers(scene,land,light){
   const tips=new T.InstancedMesh(cap,material(),poles.length);
   // Shade the same grade colour a little darker in linear light.
   tips.material.color.setScalar(.72);
-  receiveSun(stems,light);receiveSun(tips,light);
+  const profile={capCenter,capHeight};
+  coatedMetal(stems,light,profile);coatedMetal(tips,light,profile);
   castStructure(stems,tips);
   scene.add(stems,tips);
   stems.frustumCulled=tips.frustumCulled=false;
   let X=Infinity,Z=Infinity;
   const slots=new Map(),bent=[];
+  function update(attribute,count){
+    if(!count)return;
+    attribute.clearUpdateRanges();
+    attribute.addUpdateRange(0,count*attribute.itemSize);
+    attribute.needsUpdate=true;
+  }
   function pose(pole,i){
     obj.position.set(pole.x,pole.y,pole.z);obj.updateMatrix();
     stems.setMatrixAt(i,obj.matrix);tips.setMatrixAt(i,obj.matrix);
@@ -43,7 +50,7 @@ export function markers(scene,land,light){
       }
       for(const m of [stems,tips]){
         m.count=slots.size;
-        if(m.instanceColor)m.instanceColor.needsUpdate=true;
+        update(m.instanceColor,m.count);
       }
     }else for(const id of bent)pose(poles[id],slots.get(id));
     bent.length=0;
@@ -60,7 +67,8 @@ export function markers(scene,land,light){
       pose(poles[hit.id],i);
       bent.push(hit.id);
     }
-    stems.instanceMatrix.needsUpdate=tips.instanceMatrix.needsUpdate=true;
+    update(stems.instanceMatrix,stems.count);
+    update(tips.instanceMatrix,tips.count);
     return wasBent||bent.length>0;
   };
 }

@@ -13,7 +13,9 @@ function boot(ground,x,z,lift,roll=0){
   // Keep the downhill toe and uphill heel above the mesh, even
   // where one boot straddles the diagonal between terrain triangles.
   let y=-Infinity;
-  for(const dx of [-.075,.075])for(const dz of [-.202,.106]){
+  // Match the load-bearing tread inside the lifted toe and rounded heel.
+  for(const dz of [-.15,.07])for(const side of [-1,1]){
+    const dx=side*(dz<0?.058:.05);
     const base=ground(x+dx,z+cos(pitch)*dz-.0735*sin(pitch));
     y=max(y,base+.0735*cos(pitch)+sin(pitch)*dz);
   }
@@ -158,13 +160,18 @@ export function settle(w,ground){
   };
 }
 
+// Shared UVs have identical, read-only fold patterns in both sports.
+const foldPatterns=new WeakMap();
+
 // Always deform from the inflated mesh. Restore it when a cached actor
 // launches again, even if the player restarted halfway through a landing.
 export function fabricPose(geometry){
   const {position,uv}=geometry.attributes,original=position.array.slice(),point=new Vector3();
-  // Only the suspension anchors have variable coordinates. Cache the
-  // fold pattern of each cloth vertex once per wing.
-  const patterns=Array.from({length:position.count},(_,i)=>folds(uv.getX(i),uv.getY(i)));
+  let patterns=foldPatterns.get(uv);
+  if(!patterns){
+    patterns=Array.from({length:position.count},(_,i)=>folds(uv.getX(i),uv.getY(i)));
+    foldPatterns.set(uv,patterns);
+  }
   let active=false,settled;
   return (shape,w)=>{
     if(w&&w===settled)return;

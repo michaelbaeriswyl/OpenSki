@@ -7,6 +7,11 @@ import {chromium} from 'playwright';
 // Keep the hosted check small. Full graphics comparisons run separately
 // on a reference GPU. The packaged page must also run without a server.
 const pages=process.argv.includes('--pages');
+const multiplayer=process.argv.includes('--multiplayer');
+assert.ok(!multiplayer||pages);
+const game=readFileSync(pages?'pages-dist/index.html':'dist/index.html','utf8');
+for(const marker of ['/_race/','Ride with Friends','.raceActions'])
+  assert.equal(game.includes(marker),multiplayer,marker);
 const browser=await chromium.launch({channel:'chromium',args:['--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 try{
   const page=await browser.newPage({offline:true,reducedMotion:'reduce',viewport:{width:800,height:580}});
@@ -15,7 +20,7 @@ try{
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text())});
   page.on('request',r=>{if(/^https?:/.test(r.url()))remote.push(new URL(r.url()).origin+new URL(r.url()).pathname)});
   page.setDefaultTimeout(90000);
-  const assets=['height.bin','horizon.bin','water.bin','trees.bin','summit.jpg'];
+  const assets=['height.bin','spruce.bin','fabric.bin','structures.bin','lighting.bin','horizon.bin','water.bin','trees.bin','summit.jpg'];
   if(pages){
     const files=['index.html','roads.json','pistes.json','NOTICES.md','LICENSE','LEAFLET-LICENSE.txt','THREE-LICENSE.txt','_headers','media'];
     assert.deepEqual(readdirSync('pages-dist/media').sort(),assets.sort());
@@ -31,13 +36,35 @@ try{
     }));
     // Try a damaged grid, then a failed transfer. Neither can start a
     // partial game. The second retry should lead to normal play.
-    let failure='corrupt';
+    let failure='corrupt',release;
+    const held=new Promise(resolve=>{release=resolve});
     await page.route('https://openski.test/media/*',route=>{
       const file=new URL(route.request().url()).pathname.slice('/media/'.length);
-      if(file==='water.bin'&&failure)return failure==='corrupt'?route.fulfill({body:'damaged'}):route.abort();
+      if(file==='water.bin'&&failure){
+        if(failure==='corrupt')return held.then(()=>route.fulfill({body:'damaged'}));
+        return route.abort();
+      }
       return assets.includes(file)?route.fulfill({path:'pages-dist/media/'+file}):route.abort();
     });
-    await page.goto('https://openski.test/');
+    await page.goto('https://openski.test/',{waitUntil:'domcontentloaded'});
+    // Keep one layer pending while the rider picks a sport and time.
+    await page.waitForSelector('#planner:not([inert])');
+    assert.equal(await page.innerText('#mapToggle'),'Ride Solo');
+    assert.equal(await page.getAttribute('#mapToggle','aria-busy'),'true');
+    assert.ok(await page.isDisabled('#mapToggle'));
+    const friends=page.getByRole('button',{name:'Ride with Friends'});
+    assert.equal(await friends.count(),multiplayer?1:0);
+    if(multiplayer)assert.ok(await friends.isVisible()&&await friends.isDisabled());
+    const firstActions=multiplayer?await friends.boundingBox():null;
+    assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundImage.includes('url(')),false);
+    assert.ok(await page.isHidden('#mountain'));
+    const firstMenu=await page.locator('#planner').boundingBox();
+    assert.ok(firstMenu&&await page.isHidden('#loading'));
+    await page.click('[data-sport=board]');
+    await page.click('input[value=Lagoon]');
+    await page.locator('#hour').press('ArrowRight');
+    const time=await page.inputValue('#hour');
+    release();
     for(const next of ['offline',null]){
       const retry=page.getByRole('button',{name:'Retry'});
       await retry.waitFor();
@@ -47,11 +74,28 @@ try{
       errors.length=remote.length=0;
       await retry.click();
     }
+    await page.waitForSelector('#mapToggle:enabled');
+    assert.equal(await page.getAttribute('#mapToggle','aria-busy'),null);
+    if(multiplayer){
+      assert.ok(await friends.isEnabled());
+      assert.deepEqual(await friends.boundingBox(),firstActions,'race button moved during loading');
+    }
+    assert.deepEqual(await page.locator('#planner').boundingBox(),firstMenu,'menu moved during loading');
+    assert.equal(await page.getAttribute('[data-sport=board]','aria-pressed'),'true');
+    assert.equal(await page.inputValue('#jackets input:checked'),'Lagoon');
+    assert.equal(await page.inputValue('#hour'),time);
+    assert.equal(await page.locator('#jackets input').count(),8);
+    for(const name of ['Violet','Graphite','Lagoon']){
+      await page.check('#jackets input[value='+name+']');
+      assert.equal(await page.inputValue('#jackets input:checked'),name);
+    }
+    await page.click('[data-sport=ski]');
   }else await page.goto(pathToFileURL('dist/index.html').href);
   assert.equal(await page.title(),'OpenSki');
   const policy=await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content');
   assert.match(policy,/default-src 'none'; script-src 'sha256-[A-Za-z0-9+/]+=*';/);
   await page.locator('#mountain.live').waitFor();
+  assert.equal(await page.getByRole('button',{name:'Ride with Friends'}).count(),multiplayer?1:0);
   assert.equal(await page.innerText('h1'),'OpenSki');
   const pack=readPack(await page.locator('meta[name=openski-mountain]').getAttribute('content'));
   assert.equal(await page.textContent('.region strong'),[pack.name,pack.country].filter(Boolean).join(', '));
@@ -73,6 +117,9 @@ try{
   }
   await credit.getByRole('button',{name:'Close'}).click();
   await page.click('#mapToggle');
+  await page.locator('#mountainMap canvas').waitFor();
+  assert.equal(await page.getAttribute('#show3d','aria-pressed'),'true');
+  await page.click('#show2d');
   await page.locator('#map').waitFor();
   assert.ok(await page.isHidden('#planner'));
   assert.match(await page.innerText('#start'),/^Ride from /);

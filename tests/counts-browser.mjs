@@ -44,6 +44,7 @@ export async function checkCounts(browser, rules) {
   assert.equal(await page.innerText('[role=status]'),'Text selected. Use Copy.');
   await page.goto(play+'/play?ignored=1');
   await page.waitForSelector('#mountain.live',{timeout:90000});
+  assert.equal(await page.getByRole('button',{name:'Ride with Friends'}).isVisible(),process.argv.includes('--multiplayer'));
   for (const sport of ['ski','board','flight','speed']) {
     await page.click('[data-sport='+sport+']');
     await page.click('#mapToggle');
@@ -82,6 +83,12 @@ export async function checkCounts(browser, rules) {
   await page.reload();
   assert.equal(await exclude.isChecked(),true);
   await page.goto(play+'/play');
+  await page.click('#creditsButton');
+  assert.equal(await exclude.isChecked(),true);
+  await exclude.uncheck();
+  assert.equal(await page.evaluate(()=>localStorage.getItem('openski.exclude')),null);
+  await exclude.check();
+  await page.keyboard.press('Escape');
   await page.click('#mapToggle',{timeout:90000});
   await page.click('#start');
   await page.click('#pause');

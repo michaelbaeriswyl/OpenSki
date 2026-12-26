@@ -1,3 +1,5 @@
+import {powderFactor} from './powder-depth.mjs';
+import {snowBankMask} from './ridge-detail.js';
 import {roadUV} from '../world/roads.js';
 import {feather,pisteGrid} from '../world/pistes.js';
 
@@ -9,7 +11,6 @@ export const snowGrain=`
 `;
 export const rockCover=`
       float rock=smoothstep(.24,.39,1.-up.y+.14*drift+.21*fleck+.06*noise(p.xz*.09));
-      #ifndef PLAIN_ROCK
       // Small-scale bedding and joints stay fixed in mountain coordinates.
       // The two oblique planes retain detail even on near-vertical faces.
       float stoneFade=(1.-smoothstep(7.,34.,distance(cameraPosition,p)))*step(.001,rock);
@@ -27,12 +28,10 @@ export const rockCover=`
         facet=.30*seam+.46*split+.22*grit;
         rock=mix(rock,smoothstep(.20,.89,rock+.56*facet),stoneFade);
       }
-      #endif
+      ${snowBankMask}
       // Snow settles on sheltered forest banks. Exposed cliffs retain
       // the original slate. Use the same mask when clipping tracks.
-      #ifndef BARE_BANKS
-      rock*=mix(1.,smoothstep(.33,.45,1.-up.y),smoothstep(.10,.55,tex.a));
-      #endif`;
+      rock*=mix(1.,smoothstep(.33,.45,1.-up.y),smoothstep(.10,.55,tex.a));`;
 
 // Coarse contact breaks both track history and the deformation mesh.
 // Packed snow on a piste is still snow, even over a mapped road.
@@ -68,7 +67,7 @@ export function powderDepth(land,s,packed){
   if(packed>=.5||s.air||s.fall||s.sport==='flight'||s.v<=0||!holdsSnow(land,s.x,s.z))return 0;
   const glide=Math.min(1,s.v/6);
   const pressure=Math.min(1,.48*Math.abs(s.edge)+.4*s.brake+.8*s.landing);
-  return loosePowder(packed)*glide*glide*(3-2*glide)*(.024+.010*pressure);
+  return loosePowder(packed)*glide*glide*(3-2*glide)*(.024+.010*pressure)*powderFactor(s.x,s.z);
 }
 
 // Clip individual fragments too. A wide braking swath can overlap a
@@ -78,11 +77,12 @@ export function snowContact(land,surface){
     snow:(x,z)=>holdsSnow(land,x,z),
     packed:(x,z)=>land.packed(x,z),
     clip(shader){
-      for(const key of ['grain','field','groom','streets','lakeMask'])shader.uniforms[key]=surface.uniforms[key];
+      for(const key of ['edCliffRock','edCliffStart','edCliffSoft','grain','field','groom','streets','lakeMask'])shader.uniforms[key]=surface.uniforms[key];
       shader.vertexShader='varying vec3 trailPoint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
         '#include <begin_vertex>\ntrailPoint=position;');
       shader.fragmentShader=`
         varying vec3 trailPoint;
+        uniform float edCliffRock,edCliffStart,edCliffSoft;
         uniform sampler2D grain,field,groom,streets,lakeMask;
         float noise(vec2 q){return texture2D(grain,q/256.).r-.5;}
       `+shader.fragmentShader.replace('#include <color_fragment>',`

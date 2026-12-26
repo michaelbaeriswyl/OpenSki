@@ -2,18 +2,20 @@
 // response as the surrounding powder, on a level surface.
 export const powderLightGLSL=`
 vec3 powderLight(float skyFill,float direct){
-  return vec3(.315,.423,.614)*skyFill+vec3(.635,.38,.219)*direct;
+  // Snow reflects light back into shadow. Keep the full-sun colour
+  // while sharing the softer skylight with branches, ice and spray.
+  return vec3(.454,.484,.684)*skyFill+vec3(.496,.319,.149)*direct;
 }
 `;
 export const waterGLSL=powderLightGLSL+`
-uniform float seconds;
-vec3 frozenLake(vec3 p,vec3 ray,float dist,float light){
+uniform float seconds,edIceWet;
+vec3 frozenLake(vec3 p,vec3 ray,float dist,float light,float daylight,vec3 shelf,float shelfMix){
   float direct=smoothstep(-.07,.75,sun.y)*light;
   vec3 snow=powderLight(1.,direct);
   // Match the hillside's diffuse sky bounce across the snow shelf.
   // The exposed crust keeps a softer response to direct afternoon light.
-  float cushion=1.-smoothstep(22.,mix(54.,210.,light),dist);
-  float airShade=(1.-light)*smoothstep(18.,67.,dist)*(1.-smoothstep(320.,700.,dist));
+  float cushion=1.-smoothstep(22.,mix(54.,210.,daylight),dist);
+  float airShade=(1.-daylight)*smoothstep(18.,67.,dist)*(1.-smoothstep(320.,700.,dist));
   // In twilight let the scene's ambient fill carry more of the bounce.
   float bounce=mix(.53,1.,smoothstep(0.,.035,sun.y));
   snow+=vec3(.022,.021,.016)*airShade*bounce;
@@ -47,6 +49,7 @@ vec3 frozenLake(vec3 p,vec3 ray,float dist,float light){
       -snow*vec3(.162,.126,.081)*trough);
   }
   snow+=vec3(.074,.050,.033)*light*sheen;
+  sheen*=mix(1.,light,edLakeLight);
   float silver=grazing*(.011+.028*sheen)*(.85+.5*frost);
   // A level, sunlit crust reflects a warmer highlight than the blue
   // sky seen at grazing angles. Keep this broad lobe in overflight.
@@ -60,6 +63,17 @@ vec3 frozenLake(vec3 p,vec3 ray,float dist,float light){
   float facet=mix(nearCrystal,cluster,smoothstep(20.,90.,dist));
   float flash=.5+.5*sin(4.2*seconds+17.*frost+13.*broad+27.*alignment);
   float sparkle=facet*flash*(1.-smoothstep(150.,840.,dist));
-  return snow+sparkle*vec3(.84,.94,1.)*(.065+.059*direct+.066*sheen);
+  sparkle*=mix(1.,.13+.87*light,edLakeLight);
+  snow+=sparkle*vec3(.84,.94,1.)*(.065+.059*direct+.066*sheen);
+  snow=mix(snow,shelf,shelfMix);
+  // Wind exposes patches of darker blue ice between frosty islands.
+  // Keep the bank snowy and the broad reflection visible from the lift.
+  float exposed=smoothstep(-.28,.32,broad-.46*frost-.14*grain);
+  float film=edIceWet*(.24+.76*exposed)*(1.-.84*lip)*(1.-smoothstep(980.,2500.,dist));
+  float gloss=sheen*sheen;
+  float beam=light*(.18*gloss+.77*gloss*gloss*gloss*gloss);
+  float skyReturn=(.028+.38*grazing)*(.27+.73*daylight)*(.48+.52*light);
+  vec3 shine=vec3(.52,.68,.96)*skyReturn+mix(vec3(1.,.58,.32),vec3(1.,.96,.88),noon)*beam;
+  return snow+film*(shine-snow*vec3(.34,.235,.15));
 }
 `;

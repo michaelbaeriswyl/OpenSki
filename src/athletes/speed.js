@@ -1,22 +1,35 @@
 import * as T from 'three';
 import {launchShape} from './inflate.js';
 import {fabricPose} from './touchdown.js';
+import {coatedFinish} from '../rendering/ski-kit.mjs';
 import {makeRider} from './rider.js';
-import {canopyMaterial,fabric} from './wing.js';
+import {canopyMaterial,fabric,harnessPack} from './wing.js';
 import {arc,drawLines,speedBrake,speedGrip,speedRing,speedSlack,speedPivot,speedScale} from './canopy.js';
 
-// Solve both sleeves around a raised control grip. The handle tracks the
-// actual wrist even at full extension on a steep traverse.
-function hold(side,shoulder,elbow,hand,root,s){
-  speedGrip(hand,s,side).applyQuaternion(root.quaternion.clone().invert());
-  // The controls stay outside the suspension, including on a crossfall.
-  const loose=speedSlack(s);
-  if(loose)hand.lerp(shoulder.clone().add(new T.Vector3(side*.31,-.32,-.13)),loose);
-  hand.x=side*Math.max(side*hand.x,side*shoulder.x+.20+.16*(1-T.MathUtils.smoothstep(s.air,0,2)));
-  const reach=hand.sub(shoulder).clampLength(.12,.602).length();
-  hand.add(shoulder);
-  const along=hand.clone().sub(shoulder).normalize();
-  const out=new T.Vector3(side,-.57,.52);
+// The ski frame pitches with the slope. While launching, lift the
+// brakes relative to the jacket so they stay in front of the shoulders.
+const grip=new T.Vector3(),along=new T.Vector3(),out=new T.Vector3();
+const inverse=new T.Quaternion();
+function hold(side,shoulder,elbow,hand,root,s,torso){
+  const glide=T.MathUtils.smoothstep(s.air,.85,2.2);
+  speedGrip(hand,s,side);
+  const height=hand.y;
+  if(glide>0){
+    hand.applyQuaternion(inverse.copy(root.quaternion).invert());
+    const loose=speedSlack(s);
+    if(loose)hand.lerp(grip.set(side*.31,-.32,-.13).add(shoulder),loose);
+    hand.x=side*Math.max(side*hand.x,side*shoulder.x+.20+.16*(1-T.MathUtils.smoothstep(s.air,0,2)));
+  }
+  out.set(side,-.57,.52);
+  if(glide<1){
+    const lift=T.MathUtils.smoothstep(s.inflation??1,.09,.76);
+    grip.set(side*(.26+.04*lift),height-1.29,-.32+.09*lift).applyQuaternion(torso).add(shoulder);
+    hand.lerp(grip,1-glide);
+    out.lerp(along.set(side*.15,-1,.36).applyQuaternion(torso),1-glide);
+  }
+  const reach=along.subVectors(hand,shoulder).clampLength(.12,.602).length();
+  hand.copy(shoulder).add(along);
+  along.normalize();
   out.addScaledVector(along,-out.dot(along)).normalize();
   elbow.lerpVectors(shoulder,hand,.5).addScaledVector(out,Math.sqrt(.315**2-.25*reach**2));
 }
@@ -43,12 +56,17 @@ export function makeSpeed(mount,bind,sunGLSL,land){
   lines.name='Speed suspension';lines.frustumCulled=false;
   mount.add(lines);
   const body=mount.getObjectByName('shell'),up=new T.Vector3(0,1,0);
+  // The flight pack belongs to the harness, independent of the optional
+  // ski pack. Keep it clear of the hood and the hips during launch.
+  body.add(harnessPack(true));
   const strap=new T.CylinderGeometry(.014,.014,1,7);
-  const webbing=new T.MeshStandardMaterial({color:0x30282b});
+  const webbing=coatedFinish({color:0x30282b},.61);
   const risers=[-1,1].map(side=>{
     // Run the webbing from the outside of the hip up the front of
     // the pack strap. The free riser continues ahead of the sleeve.
-    const hip=new T.Vector3(side*.21,-.04,-.09);
+    // Seat the fixed end inside the fitted hem, keeping the riser guide
+    // and suspension line endpoints in their original positions.
+    const hip=new T.Vector3(side*.154,-.04,-.076);
     const guide=new T.Vector3(side*.17,.54,-.15);
     const belt=new T.Mesh(strap,webbing);
     belt.name='Speed harness';

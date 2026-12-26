@@ -29,13 +29,15 @@ const {stepRun}=await import('../src/physics/run.js');
 const {startFlight,stepFlight}=await import('../src/physics/flight.js');
 const {startSpeed,stepSpeed}=await import('../src/physics/speed.js');
 const {alpineAir}=await import('../src/physics/air.js');
+const {forestFill}=await import('../src/rendering/forest-fill.js');
+const {settings}=await import('../src/rendering/look.js');
 hooks.deregister();
 if(mountain.id!==id)throw Error('Incorrect mountain binding');
 const arrays=['height','horizon','water','trees'].map((key,i)=>{
   const bytes=gunzipSync(readFileSync(pack.layers[key].path));
   return i<2?new Int16Array(bytes.buffer,bytes.byteOffset,bytes.length/2):bytes;
 });
-const land=terrain(...arrays,features);
+const land=terrain(...arrays,features,world=>forestFill(world,settings.forestFill));
 const tenth=v=>Math.round(10*v)/10;
 function trial(place,sport){
   const flight=sport==='flight',speed=sport==='speed';

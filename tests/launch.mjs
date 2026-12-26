@@ -12,13 +12,15 @@ const icons = [...readFileSync('website/index.html','utf8').matchAll(/<img src="
 assert.equal(new Set(icons).size, 4);
 const expected = ['index.html','about.html','play.html','site.css','site.js','_headers','LICENSE','NOTICES.md',
   'LEAFLET-LICENSE.txt','THREE-LICENSE.txt','pistes.json','roads.json','media',
-  ...['height.bin','horizon.bin','trees.bin','water.bin','summit.jpg','sunset.jpg','board.jpg','ski.jpg','flight.jpg','speed.jpg','layer-1.webp', 'layer-2.webp', 'layer-3.webp', 'rise.webp', 'routes.js',
+  ...['height.bin','spruce.bin','fabric.bin','structures.bin','lighting.bin','horizon.bin','trees.bin','water.bin','summit.jpg','sunset.jpg','board.jpg','ski.jpg','flight.jpg','speed.jpg','layer-1.webp', 'layer-2.webp', 'layer-3.webp', 'rise.webp', 'routes.js',
   ...icons, 'icons.txt','schwarzsee.mp4'].map(name=>'media/'+name)];
 assert.deepEqual(readdirSync(dir,{recursive:true}).sort(), expected.sort());
 assert.ok(readFileSync(dir+'play.html').equals(readFileSync('pages-dist/index.html')));
 const game = readFileSync(dir+'play.html','utf8');
-let total = Buffer.byteLength(game) + readFileSync(dir+'media/summit.jpg').length;
-for (const layer of ['height','horizon','trees','water']) {
+const multiplayer = process.argv.includes('--multiplayer');
+assert.equal(game.includes('/_race/'), multiplayer);
+let total = Buffer.byteLength(game);
+for (const layer of ['spruce','fabric','structures','lighting','height','horizon','trees','water']) {
   const bytes = readFileSync(dir+'media/'+layer+'.bin');
   const hash = createHash('sha256').update(bytes).digest();
   const url = 'media/'+layer+'.bin?v='+hash.toString('hex').slice(0,16);
@@ -27,7 +29,7 @@ for (const layer of ['height','horizon','trees','water']) {
   assert.ok(game.includes('sha256-'+hash.toString('base64')));
   total += bytes.length;
 }
-assert.ok(total < 8_000_000, 'Check total startup bytes including terrain and summit');
+assert.ok(total < 8_000_000, 'Check total startup bytes including terrain');
 const rules = {};
 let headers;
 for (const line of readFileSync(dir+'_headers','utf8').trimEnd().split('\n')) {
@@ -155,7 +157,7 @@ try {
   await page.getByRole('button',{name:'Privacy'}).click();
   assert.ok(await privacy.isVisible());
   const notice = await privacy.locator('p').innerText();
-  assert.equal(notice,'We count page loads, prompt copies, runs and play sessions. We keep separate daily totals by sport, country, device and source for 30 days. No cookies or player IDs. Your tab remembers when you play and how you arrived. Cloudflare handles web requests, including IP addresses.');
+  assert.equal(notice,'We count page loads, prompt copies, runs and play sessions. We keep separate daily totals by sport, country, device and source for 30 days. We also total multiplayer rooms, joins, races, rematches, rider starts and finishes for 30 days. These counts use no cookies or player IDs. Your tab remembers when you play and how you arrived. In a race, riders share names, colors, positions and times. Rooms last up to an hour. Cloudflare handles web requests, including IP addresses.');
   await privacy.getByRole('button',{name:'Close privacy notice'}).click();
   assert.ok(await privacy.isHidden());
   await page.click('#showPrivacy');
@@ -191,6 +193,8 @@ try {
   for (const sport of ['ski','board','flight','speed']) {
     await page.click('[data-sport='+sport+']');
     assert.equal(await page.getAttribute('[data-sport='+sport+']','aria-pressed'),'true');
+    assert.equal(await page.getByRole('button',{name:'Ride with Friends',exact:true}).isVisible(),
+      multiplayer && (sport === 'ski' || sport === 'board'));
     await page.getByRole('button',{name:'Ride Solo',exact:true}).click();
     await page.click('#start');
     await page.waitForSelector('body[data-mode=ski] #pause');
