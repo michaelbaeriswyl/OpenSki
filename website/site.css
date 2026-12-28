@@ -16,7 +16,8 @@ header a,.button,#watch { text-decoration:none }
 nav { gap:clamp(16px,3vw,42px); font-size:16px; font-weight:650 }
 nav a:hover { text-decoration:underline }
 .hero { position:relative; isolation:isolate; color:white; min-height:clamp(650px,92svh,1080px); display:grid; align-content:center; padding:120px var(--pad) }
-.vista,.hero::before { position:absolute; inset:0; height:100%; object-fit:cover; object-position:65% 56%; z-index:-2 }
+.hero > picture { display:contents }
+.vista,.hero::before { position:absolute; inset:0; height:100%; object-fit:cover; object-position:65% 65%; z-index:-2 }
 .hero::before { content:""; z-index:-1; background:linear-gradient(90deg,#111c36b8,rgba(26,36,66,.46) 32%,transparent 65%),linear-gradient(#10193252,transparent 26%,transparent 74%,#101932aa) }
 .eyebrow { font-size:16px; font-weight:600 }
 h1,h2 { font-weight:700; line-height:1; letter-spacing:-.045em; text-wrap:balance }
@@ -119,6 +120,9 @@ footer nav a { text-decoration:none }
   #sources { flex-direction:column; align-items:flex-start; gap:12px }
   .extend div { max-width:54vw }
 }
+@media(min-aspect-ratio:2/1) {
+  .vista { object-position:65% 83% }
+}
 @media(max-width:660px) {
   body { font-size:16px }
   header { padding-block:19px }
@@ -127,7 +131,7 @@ footer nav a { text-decoration:none }
   nav { font-size:14px }
   .hero { min-height:max(720px,100svh); padding:112px var(--pad) 145px; align-content:start }
   h1 { font-size:clamp(55px,16vw,88px) }
-  .vista { object-position:66% center }
+  .vista { object-position:64% center }
   .hero::before { background:linear-gradient(150deg,#121d39b8 10%,#18244680 45%,transparent 70%),linear-gradient(transparent 80%,#131d3bcc) }
   .intro p:not(.eyebrow) { font-size:16px; max-width:310px }
   .intro p br { display:none }
@@ -150,6 +154,9 @@ footer nav a { text-decoration:none }
   .extend img { object-position:74% center }
   footer nav { font-size:13px; gap:10px }
   footer { flex-wrap:wrap }
+}
+@media(max-width:660px) and (max-aspect-ratio:3/4) {
+  .vista { object-position:center }
 }
 @media(max-width:365px) {
   nav { gap:9px; font-size:12px }

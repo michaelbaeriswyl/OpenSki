@@ -12,7 +12,7 @@ const icons = [...readFileSync('website/index.html','utf8').matchAll(/<img src="
 assert.equal(new Set(icons).size, 4);
 const expected = ['index.html','about.html','play.html','site.css','site.js','_headers','LICENSE','NOTICES.md',
   'LEAFLET-LICENSE.txt','THREE-LICENSE.txt','pistes.json','roads.json','media',
-  ...['height.bin','spruce.bin','fabric.bin','structures.bin','lighting.bin','horizon.bin','trees.bin','water.bin','summit.jpg','sunset.jpg','board.jpg','ski.jpg','flight.jpg','speed.jpg','layer-1.webp', 'layer-2.webp', 'layer-3.webp', 'rise.webp', 'routes.js',
+  ...['height.bin','spruce.bin','fabric.bin','structures.bin','lighting.bin','horizon.bin','trees.bin','water.bin','summit.jpg','sunset.jpg','sunset-portrait.jpg','board.jpg','ski.jpg','flight.jpg','speed.jpg','layer-1.webp', 'layer-2.webp', 'layer-3.webp', 'rise.webp', 'routes.js',
   ...icons, 'icons.txt','schwarzsee.mp4'].map(name=>'media/'+name)];
 assert.deepEqual(readdirSync(dir,{recursive:true}).sort(), expected.sort());
 assert.ok(readFileSync(dir+'play.html').equals(readFileSync('pages-dist/index.html')));
@@ -182,6 +182,8 @@ try {
     await page.goto(origin+'/index.html');
     await page.evaluate(()=>scrollTo(0,0));
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'overflow '+width);
+    const image = width <= 390 ? 'sunset-portrait.jpg' : 'sunset.jpg';
+    assert.equal(await cover.evaluate(img=>img.currentSrc), origin+'/media/'+image);
     if(width===390) await page.screenshot({path:out+'phone.jpg'});
   }
   await page.setViewportSize({width:1100,height:740});
