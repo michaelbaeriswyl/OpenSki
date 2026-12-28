@@ -120,7 +120,7 @@ footer nav a { text-decoration:none }
   #sources { flex-direction:column; align-items:flex-start; gap:12px }
   .extend div { max-width:54vw }
 }
-@media(min-aspect-ratio:2/1) {
+@media(min-aspect-ratio:2/1), (min-width:2700px) {
   .vista { object-position:65% 83% }
 }
 @media(max-width:660px) {
@@ -131,7 +131,7 @@ footer nav a { text-decoration:none }
   nav { font-size:14px }
   .hero { min-height:max(720px,100svh); padding:112px var(--pad) 145px; align-content:start }
   h1 { font-size:clamp(55px,16vw,88px) }
-  .vista { object-position:64% center }
+  .vista { object-position:51% center }
   .hero::before { background:linear-gradient(150deg,#121d39b8 10%,#18244680 45%,transparent 70%),linear-gradient(transparent 80%,#131d3bcc) }
   .intro p:not(.eyebrow) { font-size:16px; max-width:310px }
   .intro p br { display:none }
@@ -155,11 +155,39 @@ footer nav a { text-decoration:none }
   footer nav { font-size:13px; gap:10px }
   footer { flex-wrap:wrap }
 }
-@media(max-width:660px) and (max-aspect-ratio:3/4) {
-  .vista { object-position:center }
+@media(max-width:660px) and (max-aspect-ratio:4/5) {
+  .vista { object-position:80% center }
+  .hero { padding-top:clamp(82px,100svh - 690px,112px) }
+}
+@media(max-width:660px) and (max-aspect-ratio:4/5) and (max-height:760px) {
+  h1 { margin-block:15px 17px }
 }
 @media(max-width:365px) {
   nav { gap:9px; font-size:12px }
   #watch small { display:none }
   .agents { display:grid; grid-template-columns:1fr 1fr; gap:16px }
+}
+@media(max-width:440px) and (max-height:700px) and (orientation:portrait) {
+  .hero { min-height:max(640px,100svh); padding-top:70px }
+  .hero h1 { font-size:min(14vw,52px); margin-block:12px }
+  .home .logo { font-size:21px; gap:4px }
+  .home .logo svg { width:22px }
+  .home header { padding-block:14px }
+}
+@media(max-width:1100px) and (min-aspect-ratio:5/4) and (max-height:600px) {
+  .home header { padding-block:10px }
+  .home .logo { font-size:22px; gap:6px }
+  .home .logo svg { width:25px }
+  .home header nav { font-size:14px }
+  .hero { min-height:max(340px,100svh); padding:54px 5vw 74px; align-content:center }
+  .hero .vista { object-position:0% 85% }
+  .hero h1 { font-size:clamp(36px,6vw,52px); margin-block:8px 12px }
+  .hero .eyebrow { font-size:13px }
+  .intro p:not(.eyebrow) { max-width:min(42vw,360px); font-size:14px; line-height:1.35 }
+  .intro p br { display:none }
+  .actions { flex-direction:row; max-width:none; margin-top:12px; gap:8px }
+  .actions .button { font-size:14px; padding:12px clamp(8px,4vw - 15px,16px) }
+  .caption { bottom:14px }
+  .caption .location { font-size:12px; max-width:112px }
+  #watch { font-size:13px; padding:10px 12px; gap:6px }
 }
