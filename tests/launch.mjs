@@ -13,7 +13,7 @@ assert.equal(new Set(icons).size, 4);
 const expected = ['index.html','about.html','play.html','site.css','site.js','_headers','LICENSE','NOTICES.md',
   'LEAFLET-LICENSE.txt','THREE-LICENSE.txt','pistes.json','roads.json','media',
   ...['height.bin','spruce.bin','fabric.bin','structures.bin','lighting.bin','horizon.bin','trees.bin','water.bin','summit.jpg','sunset.jpg','sunset-portrait.jpg','board.jpg','ski.jpg','flight.jpg','speed.jpg','layer-1.webp', 'layer-2.webp', 'layer-3.webp', 'rise.webp', 'routes.js',
-  ...icons, 'icons.txt','schwarzsee.mp4'].map(name=>'media/'+name)];
+  ...icons, 'icons.txt','openski-trailer.mp4'].map(name=>'media/'+name)];
 assert.deepEqual(readdirSync(dir,{recursive:true}).sort(), expected.sort());
 assert.ok(readFileSync(dir+'play.html').equals(readFileSync('pages-dist/index.html')));
 const game = readFileSync(dir+'play.html','utf8');
@@ -80,12 +80,15 @@ try {
   assert.equal(await meta('og:image'),canonical+await cover.getAttribute('src'));
   assert.deepEqual([Number(await meta('og:image:width')),Number(await meta('og:image:height'))],
     await cover.evaluate(img=>[img.naturalWidth,img.naturalHeight]));
-  assert(!requests.includes('media/schwarzsee.mp4') && !requests.includes('play.html'));
+  assert(!requests.includes('media/openski-trailer.mp4') && !requests.includes('play.html'));
   await page.screenshot({path:out+'home.jpg',quality:90});
-  await page.click('#watch');
+  const watch = page.getByRole('link',{name:'Watch trailer 0:50'});
+  assert.equal(await watch.getAttribute('href'),'media/openski-trailer.mp4');
+  assert.equal(await page.locator('video').getAttribute('src'),await watch.getAttribute('href'));
+  await watch.click();
   await page.waitForFunction(()=>document.querySelector('video').currentTime>0);
-  assert.equal(await page.evaluate(()=>document.querySelector('video').duration),16);
-  const film = page.getByRole('dialog',{name:'Schwarzsee gameplay'});
+  assert.equal(await page.evaluate(()=>document.querySelector('video').duration),50);
+  const film = page.getByRole('dialog',{name:'OpenSki trailer'});
   assert.ok(await film.getByRole('button',{name:'Close video'}).isVisible());
   assert.equal(await film.getAttribute('aria-describedby'),'filmCredits');
   assert.match(await film.locator('#filmCredits').textContent(),/©swisstopo.*© OpenStreetMap contributors/);
@@ -105,8 +108,7 @@ try {
   assert(!shown.includes('github.com'));
   assert.equal(await page.getAttribute('.prompt code a','href'),repo);
   assert.equal(prompt,shown.replace('the OpenSki repo',repo));
-  assert.ok(prompt.startsWith('Clone '+repo+' if needed. '));
-  assert.equal(prompt,'Clone '+repo+' if needed. Use skills/openski/SKILL.md to build La Berra in Switzerland and open it locally.');
+  assert.equal(prompt,'Clone the latest from '+repo+'. Use skills/openski/SKILL.md to build La Berra in Switzerland and open it locally.');
   assert.equal(await page.locator('.prompt code').evaluate(el=>{
     const selection = window.getSelection();
     selection.selectAllChildren(el);
@@ -115,7 +117,9 @@ try {
     selection.removeAllRanges();
     return clipboardData.getData('text/plain');
   }),prompt);
-  assert.ok(readFileSync('README.md','utf8').includes(prompt.slice(prompt.indexOf('Use skills/'))));
+  for(const path of ['README.md','docs/openski-skill.md']){
+    assert.ok(readFileSync(path,'utf8').includes(prompt),path+' should match the copied prompt');
+  }
   await page.click('nav a[href="#how"]');
   assert.equal(await page.locator('#relief img:visible').getAttribute('src'),'media/layer-1.webp');
   assert.equal(await page.innerText('#relief .location'),'Schwarzsee, Switzerland');

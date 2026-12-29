@@ -13,7 +13,11 @@ Open the local address Wrangler prints. The game at `/play` loads its terrain fr
 
 The [Worker](../wrangler.jsonc) serves files from `web-dist/` and handles `/_counts`. It has no public route. Preview URLs and workers.dev are disabled. Keep the source, test reports and raw inputs outside this folder.
 
-To update the illustration, run `node tools/website-relief.mjs`. For the film, run `node tools/film.mjs` with Chromium and ffmpeg. Rebuild the website after either change. Keep the [icon license](../website/media/icons.txt) with the media.
+To update the illustration, run `node tools/website-relief.mjs`. Keep the [icon license](../website/media/icons.txt) with the media.
+
+The homepage loads `website/media/openski-trailer.mp4` when you select **Watch trailer**. If you replace the video, check the duration in the homepage and launch test. Start with a clean `web-dist/` when upgrading from the old video.
+
+To record a separate silent gameplay reel, run `node tools/film.mjs` with Chromium and ffmpeg. It saves `schwarzsee.mp4` in the project root.
 
 ## Try multiplayer locally
 

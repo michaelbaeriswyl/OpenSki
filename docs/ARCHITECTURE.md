@@ -32,7 +32,7 @@ Schwarzsee opens with a rotatable 3D map built from the same elevation, canopy, 
 | --- | --- |
 | `npm run build:site` | Open `dist/index.html` offline. The game includes the map, downloads and credits. |
 | `npm run build:pages` | The same game in `pages-dist/` with security headers. |
-| `npm run build:launch` | The homepage, gameplay film and Schwarzsee in `web-dist/`. |
+| `npm run build:launch` | The homepage, trailer and Schwarzsee in `web-dist/`. |
 
 The [game build](../tools/site.mjs) includes two map files and four notices alongside the HTML. The [website build](../tools/launch.mjs) serves the game at `play.html`. Each page has its own security policy.
 

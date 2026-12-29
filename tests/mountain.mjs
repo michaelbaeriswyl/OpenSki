@@ -27,8 +27,15 @@ try{
   writeFileSync(join(root,'supports.json'),JSON.stringify({lifts:[{name:'Lift',points:[[1,1],[1,1]]}]}));
   rejectInput({features:{path:'supports.json'}},/duplicate consecutive points/);
   const folder='mountains/test-ridge',manifest=folder+'/manifest.json';
-  assert.match(read('dist/index.html'),/content="test-ridge"/);
-  assert.match(read('dist/index.html'),/>Pistes \(JSON\)<\/a>/);
+  const preview=read('dist/index.html');
+  const {version}=JSON.parse(readFileSync('package.json','utf8'));
+  assert.ok(preview.includes('id="version">v'+version+'</small>'));
+  assert.match(preview,/content="test-ridge"/);
+  assert.match(preview,/>Pistes \(JSON\)<\/a>/);
+  for(const asset of ['fabric','spruce']){
+    const bytes=readFileSync('src/rendering/assets/'+asset+'.gz');
+    assert.ok(preview.includes(bytes.toString('base64')), 'Preview must embed the current '+asset+' asset');
+  }
   const pack=JSON.parse(read(manifest));
   assert.equal(pack.startHour,16.5);
   pack.date='2028-02-29';
