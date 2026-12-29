@@ -1,7 +1,7 @@
 // A fresh workspace keeps a creator's pack and game separate from the
 // reference mountain, the source checkout's dist/, and earlier attempts.
 import {writeFileSync,copyFileSync,cpSync,mkdtempSync,readFileSync,realpathSync,rmSync,statSync} from 'node:fs';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
 import {join,resolve,relative,isAbsolute,sep} from 'node:path';
 import {validateLifts} from './pack.mjs';
 import {parseArgs} from 'node:util';
@@ -110,6 +110,14 @@ export function createMountain(args){
 }
 
 if(import.meta.main){
+  const {version}=JSON.parse(readFileSync('package.json','utf8'));
+  // A source export or preview may sit inside an unrelated Git checkout.
+  const git=spawnSync('git',['--git-dir=.git','rev-parse','--short','HEAD'],{encoding:'utf8'});
+  console.log(`OpenSki engine v${version}`+(git.status===0?` (HEAD ${git.stdout.trim()})`:''));
   const root=createMountain(process.argv.slice(2));
-  console.log('Local game',pathToFileURL(join(root,'dist/index.html')).href);
+  const game=join(root,'dist/index.html');
+  if(!readFileSync(game,'utf8').includes('id="version">v'+version+'</small>')){
+    throw Error('The preview version does not match OpenSki v'+version+'. Check the source checkout.');
+  }
+  console.log('Local game',pathToFileURL(game).href);
 }

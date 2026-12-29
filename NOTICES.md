@@ -33,7 +33,7 @@ The spruce meshes, needle mask and garment profiles in `src/rendering/assets/` a
 
 ## Images, video and audio
 
-OpenSki generates the scenery and sound. The game opens with a frame from 13:00. The homepage shows staged in-game stills and four replays at Schwarzsee. The three map illustrations exaggerate height and simplify trees.
+OpenSki generates the scenery and in-game sound. The game opens with a frame from 13:00. The homepage shows staged in-game stills and a trailer with music and scenes recorded in the Schwarzsee game. The three map illustrations exaggerate height and simplify trees.
 
 Keep the map credits and data links with these images and the film. Reference footage and building photographs are outside the distribution. OpenSki is an unofficial simulation.
 

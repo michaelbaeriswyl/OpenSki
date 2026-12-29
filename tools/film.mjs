@@ -1,4 +1,4 @@
-// Re-record the four website clips with the game renderer and physics.
+// Record a local four-sport gameplay reel with the game renderer and physics.
 // Run with Chromium and ffmpeg (libx264) installed. No changes to gameplay.
 import {resolve} from 'node:path';
 import {build} from 'esbuild';
@@ -62,8 +62,8 @@ window.prepare=async shot=>{
 `}});
 
 const browser=await chromium.launch({channel:'chromium',args:[process.platform==='darwin'?'--use-angle=metal':'--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-const out='website/media/schwarzsee.mp4';
-const temp='website/media/.render-'+process.pid+'.mp4';
+const out='schwarzsee.mp4';
+const temp='.render-'+process.pid+'.mp4';
 const encoder=spawn('ffmpeg',['-loglevel','error','-y','-f','image2pipe','-framerate','30','-vcodec','mjpeg','-i','-','-an','-c:v','libx264','-vf','scale=in_range=full:out_range=tv:in_color_matrix=bt601:out_color_matrix=bt709,format=yuv420p','-color_range','tv','-colorspace','bt709','-color_primaries','bt709','-color_trc','bt709','-preset','slow','-crf','20','-maxrate','9500k','-bufsize','12000k','-pix_fmt','yuv420p','-movflags','+faststart','-metadata','comment=OpenSki · Terrain © swisstopo · Map © OpenStreetMap contributors (ODbL 1.0) · https://www.openstreetmap.org/copyright',temp],{stdio:['pipe','ignore','inherit']});
 const done=once(encoder,'close');
 try{

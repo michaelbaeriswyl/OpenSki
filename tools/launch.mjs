@@ -13,7 +13,7 @@ for (const name of ['index.html', 'about.html', 'site.css', 'site.js'])
   files.set(name, 'website/' + name);
 for (const name of ['layer-1.webp', 'layer-2.webp', 'layer-3.webp', 'rise.webp', 'routes.js',
   ...icons, 'icons.txt',
-  'sunset.jpg', 'sunset-portrait.jpg', 'ski.jpg', 'flight.jpg', 'speed.jpg', 'board.jpg', 'schwarzsee.mp4'])
+  'sunset.jpg', 'sunset-portrait.jpg', 'ski.jpg', 'flight.jpg', 'speed.jpg', 'board.jpg', 'openski-trailer.mp4'])
   files.set('media/' + name, 'website/media/' + name);
 for (const name of ['summit.jpg','height.bin','spruce.bin','fabric.bin','structures.bin','lighting.bin','horizon.bin','water.bin','trees.bin'])
   files.set('media/' + name, 'pages-dist/media/' + name);
