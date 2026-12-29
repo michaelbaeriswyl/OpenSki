@@ -25,6 +25,8 @@ jobs:
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
+      - name: Keep videos and large website assets out of Git
+        run: node tools/check-media.mjs
       - run: npm ci
       - name: Check multiplayer connections, rider motion and all four courses
         run: npm run test:race

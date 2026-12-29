@@ -1,5 +1,6 @@
 // Package only reviewed assets. Refuse stray files and links, including stale previews.
 import { build } from 'esbuild';
+import { loadTrailer } from './trailer.mjs';
 import { copyFileSync, lstatSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const {version} = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -13,7 +14,7 @@ for (const name of ['index.html', 'about.html', 'site.css', 'site.js'])
   files.set(name, 'website/' + name);
 for (const name of ['layer-1.webp', 'layer-2.webp', 'layer-3.webp', 'rise.webp', 'routes.js',
   ...icons, 'icons.txt',
-  'sunset.jpg', 'sunset-portrait.jpg', 'ski.jpg', 'flight.jpg', 'speed.jpg', 'board.jpg', 'openski-trailer.mp4'])
+  'sunset.jpg', 'sunset-portrait.jpg', 'ski.jpg', 'flight.jpg', 'speed.jpg', 'board.jpg'])
   files.set('media/' + name, 'website/media/' + name);
 for (const name of ['summit.jpg','height.bin','spruce.bin','fabric.bin','structures.bin','lighting.bin','horizon.bin','water.bin','trees.bin'])
   files.set('media/' + name, 'pages-dist/media/' + name);
@@ -31,6 +32,7 @@ for (const dir of ['website', 'website/media', 'src', 'src/app', 'src/app/assets
 for (const file of [...files.values(), 'pages-dist/_headers', 'src/app/count.js']) regular(file);
 if (!readFileSync('pages-dist/index.html','utf8').includes('<meta name="openski-mountain" content="schwarzsee">'))
   throw Error('Build Schwarzsee before packaging the launch site.');
+const trailer = 'media/openski-trailer.mp4';
 for (const prefix of ['', 'media/']) {
   const dir = output + prefix;
   mkdirSync(dir, { recursive: true });
@@ -38,7 +40,7 @@ for (const prefix of ['', 'media/']) {
   for (const name of readdirSync(dir)) {
     const path = prefix + name;
     if (path === 'media' && lstatSync(output + path).isDirectory()) continue;
-    if (!files.has(path) && path !== '_headers') throw Error('Unexpected launch file ' + path);
+    if (!files.has(path) && path !== trailer && path !== '_headers') throw Error('Unexpected launch file ' + path);
     regular(output + path);
   }
 }
@@ -56,6 +58,7 @@ const bundle = await build({
 });
 for (const path of Object.keys(bundle.metafile.inputs))
   if (!['website/site.js', 'src/app/count.js'].includes(path)) throw Error('Unexpected homepage dependency: ' + path);
+writeFileSync(output + trailer, await loadTrailer());
 for (const [name, source] of files) {
   if (name === 'site.js') writeFileSync(output + name, bundle.outputFiles[0].contents);
   else if (name === 'index.html')

@@ -20,7 +20,7 @@ OpenSki is an open-source game engine. It lifts peaks from elevation data, fills
 
 The [OpenSki skill](skills/openski/SKILL.md) lets your coding agent build a mountain from real maps. Paste this prompt and swap La Berra for your favourite Swiss ski area.
 
-> Clone the latest from https://github.com/michaelbaeriswyl/OpenSki. Use skills/openski/SKILL.md to build La Berra in Switzerland and open it locally.
+> Clone the latest from https://github.com/michaelbaeriswyl/OpenSki with --depth 1. Use skills/openski/SKILL.md to build La Berra in Switzerland and open it locally.
 
 The skill builds a 6 × 6 km area and checks all four sports.
 It needs mapped runs and complete elevation data. Large resorts may span several areas.

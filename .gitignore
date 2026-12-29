@@ -3,7 +3,7 @@ node_modules/
 
 /.build/
 /.openski-preview-*/
-/*.mp4
+*.mp4
 
 # Local swisstopo preparation cache
 /raw/
