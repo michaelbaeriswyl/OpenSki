@@ -15,7 +15,13 @@ The [Worker](../wrangler.jsonc) serves files from `web-dist/` and handles `/_cou
 
 To update the illustration, run `node tools/website-relief.mjs`. Keep the [icon license](../website/media/icons.txt) with the media.
 
-The homepage loads `website/media/openski-trailer.mp4` when you select **Watch trailer**. If you replace the video, check the duration in the homepage and launch test. Start with a clean `web-dist/` when upgrading from the old video.
+## Homepage trailer
+
+`npm run build:launch` and `npm run build:multiplayer` download the trailer from a GitHub release on the first build. [The loader](../tools/trailer.mjs) verifies its SHA-256 digest on every build and caches it in `.build/openski-trailer-<sha256>.mp4`. Copy that file into the same folder to package the site offline. Building the game or creating a mountain skips the download.
+
+Visitors load `/media/openski-trailer.mp4` from the site when they select **Watch trailer**.
+
+To replace the trailer, upload the public web copy to a GitHub release under a new versioned filename. Keep the old asset available for earlier builds. Update the URL and SHA-256 in `tools/trailer.mjs`, then check the duration in the homepage and launch test. Run `node tools/check-media.mjs` after staging files to check for videos and website assets over 5 MiB.
 
 To record a separate silent gameplay reel, run `node tools/film.mjs` with Chromium and ffmpeg. It saves `schwarzsee.mp4` in the project root.
 

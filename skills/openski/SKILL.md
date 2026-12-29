@@ -7,9 +7,9 @@ description: Build and test a local OpenSki mountain, change the start time or f
 
 Start with the place the user wants. Respect offline requests. Keep the game private unless the user asks to share it.
 
-For a new mountain, clone the latest `main` from https://github.com/michaelbaeriswyl/OpenSki into a new folder unless you just did so for this request.
+For a new mountain, use `git clone --depth 1 --branch main https://github.com/michaelbaeriswyl/OpenSki.git` in a fresh location unless you just cloned the latest `main` for this request.
 If the user chose a checkout or pinned a revision, use it. For offline work, use a trusted local copy and skip network access.
-When building the latest version, compare `git rev-parse HEAD` with the first field of `git ls-remote --exit-code https://github.com/michaelbaeriswyl/OpenSki.git refs/heads/main` before building. If they differ, clone `main` again in a new folder and recheck. If verification fails, stop and explain. Leave existing previews and user edits intact.
+When building the latest version, compare `git rev-parse HEAD` with the first field of `git ls-remote --exit-code https://github.com/michaelbaeriswyl/OpenSki.git refs/heads/main` before building. If they differ, repeat the shallow clone in a new folder and recheck. If verification fails, stop and explain. Leave existing previews and user edits intact.
 Follow `skills/openski/SKILL.md` from that checkout even if the skill is installed separately.
 Read `AGENTS.md`, `docs/create-a-mountain.md` and `docs/mountain-format.md`. Work from the repo root.
 Use Node 24, the committed lockfile and Python 3.10+. Run `npm ci` if dependencies are missing.

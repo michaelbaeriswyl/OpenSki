@@ -108,7 +108,7 @@ try {
   assert(!shown.includes('github.com'));
   assert.equal(await page.getAttribute('.prompt code a','href'),repo);
   assert.equal(prompt,shown.replace('the OpenSki repo',repo));
-  assert.equal(prompt,'Clone the latest from '+repo+'. Use skills/openski/SKILL.md to build La Berra in Switzerland and open it locally.');
+  assert.equal(prompt,'Clone the latest from '+repo+' with --depth 1. Use skills/openski/SKILL.md to build La Berra in Switzerland and open it locally.');
   assert.equal(await page.locator('.prompt code').evaluate(el=>{
     const selection = window.getSelection();
     selection.selectAllChildren(el);
