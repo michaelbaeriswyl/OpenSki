@@ -164,7 +164,7 @@ try {
   await page.getByRole('button',{name:'Privacy'}).click();
   assert.ok(await privacy.isVisible());
   const notice = await privacy.locator('p').innerText();
-  assert.equal(notice,'We count page loads, prompt copies, runs and play sessions. We keep separate daily totals by sport, country, device and source for 30 days. We also total multiplayer rooms, joins, races, rematches, rider starts and finishes for 30 days. These counts use no cookies or player IDs. Your tab remembers when you play and how you arrived. In a race, riders share names, colors, positions and times. Rooms last up to an hour. Cloudflare handles web requests, including IP addresses.');
+  assert.equal(notice,'We count page loads, prompt copies, runs and play sessions. We keep separate daily totals for 30 days by sport, country, device and source. We also count multiplayer rooms, joins, races, rematches, rider starts and finishes. We group load times, frame rates and stutters into ranges and count startup failures and graphics interruptions. These counts use no cookies or player IDs. Your tab remembers when you play and how you arrived. In a race, riders share names, colors, positions and times. Rooms last up to an hour. Cloudflare handles web requests, including IP addresses.');
   await privacy.getByRole('button',{name:'Close privacy notice'}).click();
   assert.ok(await privacy.isHidden());
   await page.click('#showPrivacy');

@@ -18,13 +18,31 @@ import {startFlight,stepFlight} from '../physics/flight.js';
 import {start} from '../physics/physics.js';
 import {stepRun} from '../physics/run.js';
 import {sound} from './sound.js';
-import {count,setupCounts} from './count.js';
+import {count,setupCounts,watchCounts,performanceAllowed,countPerformance} from './count.js';
+import {samplePerformance} from './performance.js';
+
+let sample;
+if(COUNT_RUNS&&performanceAllowed()){
+  sample=samplePerformance(event=>{
+    // Defer network work until after the draw. A preference change discards pending reports.
+    setTimeout(()=>{if(sample&&!document.hidden)countPerformance(event)},0);
+  });
+  const stopWatching=watchCounts(()=>{
+    if(!performanceAllowed()){sample=null;stopWatching()}
+  });
+  if(document.hidden)sample.skipPreview();
+  document.addEventListener('visibilitychange',()=>{
+    sample?.skipPreview();
+    sample?.pause();
+  });
+}
 
 function timeLabel(hour){
   const minutes=Math.round(hour*60);
   return String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
 }
 function error(e){
+  if(COUNT_RUNS)sample?.failed();
   document.body.dataset.mode='loading';
   el('loading').classList.add('failed');
   el('message').textContent='Could not load the mountain. Use a recent browser with WebGL 2 enabled.';
@@ -49,6 +67,7 @@ async function init(){
   const about=el('credits');
   if(COUNT_RUNS)setupCounts(el('excludeCounts'));
   function showAbout(build=false){
+    if(COUNT_RUNS)sample?.skipPreview();
     const creator=el('creator');
     for(const panel of about.querySelectorAll('details'))panel.open=build&&panel===creator;
     about.showModal();
@@ -101,7 +120,10 @@ async function init(){
     }catch(e){
       if(!(e instanceof LayerError))throw e;
       clearTimeout(slow);
-      if(!restart)await retryDownload();
+      if(!restart){
+        if(COUNT_RUNS)sample?.failed();
+        await retryDownload();
+      }
       cache='reload';
     }finally{
       clearTimeout(slow);
@@ -124,14 +146,21 @@ async function init(){
     waitForRelease={turn,tuck,brake};
   }
   function set(next){
+    if(COUNT_RUNS)sample?.pause();
     resetPad();
     mode=document.body.dataset.mode=next;
     resetTouch();inputs.reset();fx.update({lean:0},false);
     clock.reset(performance.now());
   }
   const preview=summitPreview(land,fx,(state,frame)=>{
-    draw??=view(land,el('mountain'),alpine,undefined,hour.valueAsNumber);
-    draw({...state,date:defaultDate},0,2,frame);
+    try{
+      draw??=view(land,el('mountain'),alpine,undefined,hour.valueAsNumber);
+      draw({...state,date:defaultDate},0,2,frame);
+    }catch(e){
+      if(COUNT_RUNS)sample?.failed();
+      throw e;
+    }
+    if(COUNT_RUNS)sample?.preview();
   });
   set('map');
   function spawn(){
@@ -202,6 +231,7 @@ async function init(){
     resetTouch();inputs.reset();resetPad();
   }
   function launch(state){
+    if(COUNT_RUNS)sample?.skipPreview();
     delete document.body.dataset.walk;
     preview.unlock();fx.unlock();s=state;setControls();points=[[s.x,s.z]];
     routeInk=new Path2D();routeInk.moveTo(s.x,s.z);
@@ -339,6 +369,7 @@ async function init(){
   el('mountain').addEventListener('webglcontextlost',event=>{
     event.preventDefault();
     lost=true;
+    if(COUNT_RUNS)sample?.graphicsLost();
     race?.close();
     set('loading');
     if(about.open)about.close();
@@ -360,7 +391,11 @@ async function init(){
     if(before!==mode)return;
     if(mode==='map')return preview.frame(now);
     if(mode!=='ski')return;
-    if(race?.active&&!race.tick(s,clock))return;
+    if(race?.active&&!race.tick(s,clock)){
+      if(COUNT_RUNS)sample?.pause();
+      return;
+    }
+    if(COUNT_RUNS)sample?.frame(now);
     const dt=clock.advance(now,time=>{
       const input=inputs.sample(time,sport==='speed'&&!s.launched);
       if(pad&&!race?.open){

@@ -63,7 +63,15 @@ The first run in a tab starts a session. Reloads keep it. After 30 minutes witho
 
 To opt out, check **Exclude this browser from counts** under **Privacy** on the homepage, in **About OpenSki** or when pausing a race. The setting applies to this browser on this origin. Repeat on other devices, browsers and hostnames. Clearing site data resets the saved preference.
 
-The private report includes separate daily totals for first sport, device, country and source. Cloudflare supplies the approximate country. Devices are broad estimates. The browser reduces referral links to known sources and groups unfamiliar sites as Other. Missing referrals count as Direct or unknown. For shared links, add a supported tag like `?utm_source=signal`. No URL or browser string goes into storage.
+The private report includes separate daily totals for first sport, device, country and source. Cloudflare supplies the approximate country. Devices are broad estimates. The browser reduces referral links to known sources and groups unfamiliar sites as Other. Missing referrals count as Direct or unknown. For shared links, use a known category, e.g. `https://www.openski.dev/?utm_source=linkedin`. The browser checks `utm_source`, `ref` and `source` against a fixed list. An explicit LinkedIn app marker can also identify a visit with no referrer. No URL or browser string goes into counter storage.
+
+The hosted game reports coarse performance ranges once per page. The optional `performance` array in the private report contains separate daily totals. Labels count up from zero in each group.
+
+- `perf:load` measures time from navigation to the first rendered preview, split at 2, 4, 8 and 15 seconds. Opening About or hiding the page before the preview skips this measurement.
+- `perf:fps` groups average frame rate at 20, 30, 45 and 55 FPS. `perf:stalls` counts frame intervals over 100 ms in ranges of 0, 1, 2–4 and 5+. Both cover the first 10 seconds of active riding, excluding pauses and hidden tabs. Short visits can miss this sample.
+- `perf:error` counts detected startup failures (including a download retry prompt) and WebGL context losses separately as `failed` and `lost`. A browser that exits before reporting leaves no signal.
+
+These totals expire after 30 days. They contain no exact timings, error messages or player IDs, are never grouped by device, source or country, and do not extend play sessions.
 
 These are approximate totals. Repeats and bots can count. The counter skips browsers that send Global Privacy Control or the older Do Not Track signal.
 

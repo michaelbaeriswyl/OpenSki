@@ -225,6 +225,33 @@ test('sessions produce independent totals and expire with runs', async t => {
   assert.deepEqual(await report(),{days:[]});
 });
 
+test('performance buckets are independent, respect privacy and expire without runs', async t => {
+  const { post, report, forwarded, expire, storage } = fixture(t);
+  for (const body of ['perf:load:5','perf:load:01','perf:frames:3:4','perf:fps:0','perf:lost:x','perf:failed\n'])
+    assert.equal((await post(body)).status,400);
+  assert.equal((await post('perf:failed',{origin:'null'})).status,403);
+  for (const header of ['DNT','Sec-GPC'])
+    assert.equal((await post('perf:lost',{[header]:'1'})).status,204);
+  assert.equal(forwarded.length,0);
+  const events = ['perf:lost','perf:failed','perf:load:2','perf:frames:4:0','perf:frames:4:2'];
+  for (const body of events)
+    assert.equal((await post(body,{'User-Agent':'iPhone',Cookie:'private',Referer:origin+'/private'})).status,204);
+  assert.deepEqual(forwarded.map(({request}) => {
+    assert.deepEqual([...request.headers],[]);
+    return new URL(request.url).pathname.slice(1);
+  }),events);
+  const day = '2026-12-31';
+  assert.deepEqual(await report(),{
+    days:[{day,...zero}],
+    performance:[['error','failed',1],['error','lost',1],['fps','4',2],['load','2',1],['stalls','0',1],['stalls','2',1]]
+      .map(([kind,label,n]) => ({day,kind:'perf:'+kind,label,n}))
+  });
+  Date.now.mock.mockImplementation(() => Date.parse('2027-01-30'));
+  await expire();
+  assert.equal(storage.sql.exec('SELECT * FROM breakdown').length,0);
+  assert.deepEqual(await report(),{days:[]});
+});
+
 test('a counter with an older alarm adopts the shorter window on first use', async t => {
   const { storage, report } = fixture(t);
   storage.sql.exec("INSERT INTO daily (day, ski) VALUES ('2026-12-01', 1), ('2026-12-02', 2)");

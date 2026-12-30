@@ -7,12 +7,20 @@ let tab = {};
 let skipPage = false;
 
 function source() {
-  const tag = new URLSearchParams(location.search).get('utm_source')?.toLowerCase();
-  if (sources.includes(tag)) return tag;
+  const params = new URLSearchParams(location.search);
+  for (const key of ['utm_source', 'ref', 'source']) {
+    const value = params.get(key)?.trim().toLowerCase();
+    if (!value) continue;
+    if (sources.includes(value)) return value;
+    if (/^(?:linkedin[-_ ](?:app|post|social|ads|organic)|(?:www\.)?linkedin\.com|lnkd\.in)$/.test(value)) return 'linkedin';
+  }
   if (!document.referrer) return;
-  const url = new URL(document.referrer);
+  let url;
+  try { url = new URL(document.referrer) } catch { return }
   if (production.includes(url.origin)) return;
   const host = url.hostname;
+  if (url.protocol === 'android-app:' && host === 'com.linkedin.android') return 'linkedin';
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return 'other';
   const from = domain => host === domain || host.endsWith('.' + domain);
   if (from('t.co') || from('twitter.com')) return 'x';
   if (from('lnkd.in')) return 'linkedin';
@@ -28,7 +36,12 @@ function classify(event) {
   try { tab = JSON.parse(sessionStorage.getItem(tabKey)) || tab } catch {}
   if (!(tab.last <= now && now - tab.last < windowMs)) tab = {};
   const entry = event === 'home' || event === 'play';
-  if (!tab.started && entry) tab.source = source() || tab.source;
+  if (!tab.started && entry) {
+    tab.source = source() || tab.source;
+    // Some in-app browsers suppress the referrer. Use only an explicit app
+    // marker, and never override a known source when opening the game.
+    if (!tab.source && /(?:^|[\s;(])LinkedInApp(?:\/|\s|$)/i.test(navigator.userAgent)) tab.source = 'linkedin';
+  }
   let body = event;
   if (!entry && event !== 'copy') {
     const first = [...sources,'other'].includes(tab.source) ? tab.source : 'direct';
@@ -97,11 +110,31 @@ export async function count(event) {
     if (!production.includes(location.origin)) return;
     if (!allowsCounts()) return;
     if (!['home','play','copy','ski','board','flight','speed'].includes(event)) return;
-    await fetch('/_counts', {
-      method:'POST', body:classify(event), mode:'same-origin', redirect:'error',
-      credentials:'omit', referrer:'', referrerPolicy:'same-origin', keepalive:true
+    await sendCount(classify(event));
+  } catch {
+    // Session or source checks may be unavailable.
+  }
+}
+
+async function sendCount(body) {
+  try {
+    // WebKit sends Origin: null for a referrer-free POST in same-origin mode.
+    // Pin the destination and reject redirects so no count can leave this site.
+    await fetch(location.origin + '/_counts', {
+      method:'POST', body, mode:'cors', redirect:'error',
+      credentials:'omit', referrer:'', referrerPolicy:'no-referrer', keepalive:true
     });
   } catch {
     // Counts are optional. Do not retry or interrupt play.
   }
+}
+
+export function performanceAllowed() {
+  return production.includes(location.origin) && allowsCounts();
+}
+
+// Diagnostic events never start or extend a play session.
+export function countPerformance(body) {
+  if (performanceAllowed() && /^perf:(?:load:[0-4]|frames:[0-4]:[0-3]|lost|failed)$/.test(body))
+    return sendCount(body);
 }
