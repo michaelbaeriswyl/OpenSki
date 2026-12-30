@@ -19,7 +19,7 @@ for(const [name,source] of Object.entries(files)){
   assert.ok(readFileSync('dist/'+name).equals(readFileSync(source)),name+' differs from '+source);
 }
 
-assert.doesNotMatch(readFileSync('dist/index.html','utf8'),/\/_counts|\/_race\/|Ride with Friends|connect-src|COUNTS_TOKEN/);
+assert.doesNotMatch(readFileSync('dist/index.html','utf8'),/\/_counts|\/_race\/|Ride with Friends|connect-src|COUNTS_TOKEN|perf:(?:frames|load|failed|lost)/);
 const stale=spawnSync(process.execPath,['tools/site.mjs','--pages'],{encoding:'utf8'});
 assert.notEqual(stale.status,0);
 assert.match(stale.stderr,/packaging mode/);

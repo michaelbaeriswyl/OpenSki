@@ -37,6 +37,8 @@ jobs:
       - name: Keep build output out of version control
         run: git diff --exit-code && test -z "$(git ls-files -- dist pages-dist web-dist .build node_modules examples)"
       - run: npx playwright install --with-deps chromium webkit
+      - name: Verify count requests in Chromium and WebKit
+        run: node tests/count-transport.mjs
       - name: Check touch controls and missed releases
         run: |
           npm run test:touch

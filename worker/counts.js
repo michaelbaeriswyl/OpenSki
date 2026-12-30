@@ -3,7 +3,8 @@ const sports = events.slice(3);
 const sources = ['github','linkedin','instagram','facebook','reddit','youtube','x','search',
   'signal','whatsapp','email','direct','other','again'];
 const accepted = new Set([...events, ...sports.flatMap(s => sources.map(src => s + ':' + src))]);
-const maxBytes = Math.max(...Array.from(accepted, name => name.length));
+const diagnostic = /^perf:(?:load:[0-4]|frames:[0-4]:[0-3]|lost|failed)$/;
+const maxBytes = Math.max('perf:frames:4:3'.length, ...Array.from(accepted, name => name.length));
 
 function device(ua) {
   if (/iPhone|iPod/i.test(ua)) return 'iphone';
@@ -31,7 +32,7 @@ async function readEvent(request) {
     name += String.fromCharCode(...value);
   }
   if (length !== null && length !== String(name.length)) return;
-  if (accepted.has(name)) return name;
+  if (accepted.has(name) || diagnostic.test(name)) return name;
 }
 
 function authorized(header, token) {
@@ -60,7 +61,7 @@ export default {
         if (!/^text\/plain(?:\s*;\s*charset=utf-8)?$/i.test(headers.get('Content-Type'))) return empty(415);
         name = await readEvent(request);
         if (!name) return empty(400);
-        if (name.includes(':') && !name.endsWith(':again')) {
+        if (!name.startsWith('perf:') && name.includes(':') && !name.endsWith(':again')) {
           const code = request.cf?.country;
           name += ':' + (/^[A-Z]{2}$/.test(code) ? code : 'XX') + ':' + device(headers.get('User-Agent') || '');
         }
@@ -133,16 +134,27 @@ export class DailyCounts {
       const budget = this.limit ? { day: today, ...usage(), margin, limit: this.limit } : undefined;
       const days = this.sql.exec('SELECT * FROM daily WHERE day > ? ORDER BY day', day(now - retention));
       const breakdowns = [...this.sql.exec('SELECT * FROM breakdown WHERE day > ? ORDER BY day, kind, label', day(now - retention))];
-      return Response.json({ days: [...days], budget, ...(breakdowns.length ? {breakdowns} : {}) }, { headers });
+      // Older readers expect only play and race groups in breakdowns.
+      const performance = breakdowns.filter(row => row.kind.startsWith('perf:'));
+      const activity = breakdowns.filter(row => !row.kind.startsWith('perf:'));
+      return Response.json({ days: [...days], budget, ...(activity.length ? {breakdowns:activity} : {}),
+        ...(performance.length ? {performance} : {}) }, { headers });
     }
 
     if (request.method !== 'POST') return empty(400);
     // Only race rooms send these paths. The public event list stays separate.
     const race = /^\/multiplayer\/(rooms|joins|ski|board|starts|finishes|rematches)(?:\/([1-8]))?$/.exec(url.pathname);
-    const parts = url.pathname.slice(1).split(':');
+    const event = url.pathname.slice(1);
+    const metric = diagnostic.test(event);
+    const parts = event.split(':');
     const [name, source, country, platform] = parts;
     const totals = [];
-    if (race) {
+    if (metric) {
+      const [, kind, bucket, stalls] = parts;
+      if (kind === 'frames') totals.push(['perf:fps',bucket], ['perf:stalls',stalls]);
+      else if (kind === 'load') totals.push(['perf:load',bucket]);
+      else totals.push(['perf:error',kind]);
+    } else if (race) {
       if (race[2] && race[1] !== 'starts') return empty(400);
       totals.push(['multiplayer', race[1], Number(race[2] ?? 1)]);
     } else if (!events.includes(name)) return empty(400);
@@ -158,8 +170,8 @@ export class DailyCounts {
       }
     }
     // Separate counters, never one row per session. Keep all writes synchronous.
-    // The daily row drives expiry even on days with only multiplayer traffic.
-    if (race) this.sql.exec('INSERT INTO daily (day) VALUES (?) ON CONFLICT(day) DO NOTHING', day(now));
+    // The daily row drives expiry even on days with only race or performance events.
+    if (race || metric) this.sql.exec('INSERT INTO daily (day) VALUES (?) ON CONFLICT(day) DO NOTHING', day(now));
     else this.sql.exec(`INSERT INTO daily (day, ${name}) VALUES (?, 1)
       ON CONFLICT(day) DO UPDATE SET ${name} = ${name} + 1`, day(now));
     for (const [kind, label, n = 1] of totals) {
